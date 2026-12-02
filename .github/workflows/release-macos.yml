@@ -1,0 +1,76 @@
+name: Release Mac app
+
+on:
+  push:
+    tags:
+      - 'v[0-9]*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: macos-26
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - name: Check out the tagged source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '26'
+
+      - name: Install and test
+        run: |
+          npm ci
+          npm run check
+          npm test
+
+      - name: Build and verify the installer
+        run: |
+          test "$(uname -m)" = arm64
+          npm run desktop:dmg
+          cd release
+          shasum -a 256 -c Next-Up-macOS-arm64.dmg.sha256
+
+      - name: Publish installer and checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$GITHUB_REF_NAME"
+          asset=release/Next-Up-macOS-arm64.dmg
+          notes="$RUNNER_TEMP/next-up-release-notes.md"
+
+          cat > "$notes" <<'NOTES'
+          ### Install on macOS
+
+          Requires an Apple Silicon Mac with macOS 13.5 or later. Download **Next-Up-macOS-arm64.dmg**, open it, and drag **Next Up** into **Applications**.
+
+          The app is ad hoc signed and unnotarized. macOS may ask you to approve the first launch. See [Apple’s guidance on opening apps safely](https://support.apple.com/en-us/102445).
+
+          The .sha256 asset contains the download checksum.
+          NOTES
+          printf '\nMac app bundle version %s.\n' "$(node -p "require('./package.json').version")" >> "$notes"
+
+          if draft=$(gh release view "$tag" --json isDraft --jq .isDraft); then
+            if [ "$draft" = true ]; then
+              gh release upload "$tag" "$asset" "$asset.sha256" --clobber
+              gh release edit "$tag" --draft=false
+            else
+              gh release view "$tag" --json assets --jq '.assets[].name' > "$RUNNER_TEMP/release-assets"
+              grep -Fx "$(basename "$asset")" "$RUNNER_TEMP/release-assets"
+              grep -Fx "$(basename "$asset.sha256")" "$RUNNER_TEMP/release-assets"
+            fi
+          else
+            gh release create "$tag" "$asset" "$asset.sha256" \
+              --verify-tag --title "Next Up $tag" --notes-file "$notes"
+          fi

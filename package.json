@@ -12,6 +12,7 @@
     "test": "node --test scripts/release-dates.test.mjs local/*.test.mjs",
     "check": "tsc --noEmit",
     "desktop:build": "node scripts/build-mac-app.mjs",
+    "desktop:dmg": "node scripts/build-mac-dmg.mjs",
     "desktop:open": "open \"release/Next Up.app\""
   },
   "dependencies": {

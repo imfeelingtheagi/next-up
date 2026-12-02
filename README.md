@@ -2,9 +2,13 @@
 
 A desktop Mac app for upcoming TV episodes and season returns, following **U.S. and Indian release dates**. Your shows, settings, activity history, and backups stay on your Mac. No ChatGPT sign-in, OpenAI API key, domain, or hosting account is needed.
 
-## Open the app
+## Install the Mac app
 
-The app is installed here:
+Next Up supports Apple Silicon Macs running macOS 13.5 or later. Download **Next-Up-macOS-arm64.dmg** from [GitHub Releases](https://github.com/imfeelingtheagi/next-up/releases/latest), open it, and drag **Next Up** into **Applications**. Then open **Next Up** from Applications.
+
+The download is ad hoc signed and unnotarized. macOS may ask for approval on the first launch. [Apple’s guidance on opening apps safely](https://support.apple.com/en-us/102445) explains the approval step.
+
+If you installed a local build in your user Applications folder, you can also open it here:
 
 ```text
 ~/Applications/Next Up.app
@@ -17,7 +21,7 @@ The app is installed here:
 
 **No Terminal window or separate Node.js installation is needed to use the packaged app.**
 
-A build copy is also in `release/Next Up.app` inside this project. Both copies use the same saved data. Opening another copy brings the running app forward.
+Running the local build command also creates `release/Next Up.app` inside this project. Both copies use the same saved data. Opening another copy brings the running app forward.
 
 ### Close the window or quit
 
@@ -224,6 +228,7 @@ Quit the running app before replacing the installed copy with a rebuilt bundle. 
 | --- | --- |
 | `npm start` | Opens the build copy of the Mac app when available; otherwise starts the browser version. |
 | `npm run desktop:build` | Builds and locally signs the self-contained Mac app. |
+| `npm run desktop:dmg` | Builds and verifies the distributable DMG and its SHA-256 checksum in `release/`. |
 | `npm run desktop:open` | Opens `release/Next Up.app`. |
 | `npm run build` | Builds only the browser interface. |
 | `npm run serve` | Runs the browser version at `http://127.0.0.1:4317` without opening a browser. |
@@ -231,6 +236,15 @@ Quit the running app before replacing the installed copy with a rebuilt bundle. 
 | `npm test` | Runs storage, server, activity, reminder, backup, and calendar tests. |
 
 The browser version uses the desktop database once it exists. Quit the desktop app before using the browser server for development. Native notifications, login startup, and the stable subscription feed are provided by the Mac app.
+
+## Publish a release
+
+Push a release tag such as `v1.1`. GitHub Actions tests the tagged source, builds the Apple Silicon installer, and publishes the DMG and checksum to GitHub Releases.
+
+~~~sh
+git tag -a v1.1 -m 'Next Up v1.1'
+git push origin v1.1
+~~~
 
 ## Earlier hosted copy
 
