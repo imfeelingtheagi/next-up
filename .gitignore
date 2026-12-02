@@ -43,3 +43,11 @@ yarn-error.log*
 
 # OS metadata
 .DS_Store
+
+# Local tracker database and generated web build
+/.local-data/
+/dist-local/
+
+# Self-contained desktop builds and downloaded runtime
+/release/
+/.desktop-cache/

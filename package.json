@@ -1,17 +1,18 @@
 {
-  "name": "site-creator-vinext-starter",
-  "version": "0.1.0",
+  "name": "next-up-local",
+  "version": "2.4.1",
   "private": true,
   "engines": {
     "node": ">=22.13.0"
   },
   "scripts": {
-    "install:ci": "node scripts/install-ci.mjs",
-    "dev": "node scripts/run-framework.mjs dev",
-    "build": "node scripts/run-framework.mjs build",
-    "start": "node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js dev --config dist/server/wrangler.json --local --persist-to .wrangler/state --ip 127.0.0.1 --inspector-port 0",
-    "lint": "eslint . --ignore-pattern dist --ignore-pattern .next",
-    "db:generate": "drizzle-kit generate"
+    "start": "node local/launch.mjs",
+    "serve": "node local/server.mjs",
+    "build": "vite build --config vite.local.config.ts",
+    "test": "node --test scripts/release-dates.test.mjs local/*.test.mjs",
+    "check": "tsc --noEmit",
+    "desktop:build": "node scripts/build-mac-app.mjs",
+    "desktop:open": "open \"release/Next Up.app\""
   },
   "dependencies": {
     "@base-ui/react": "^1.7.0",

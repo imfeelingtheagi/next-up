@@ -1,133 +1,241 @@
-# vinext-starter
+# Next Up — Mac TV Tracker
 
-A clean full-stack starter running on [vinext](https://github.com/cloudflare/vinext), with optional Cloudflare D1 and Drizzle support.
+A desktop Mac app for upcoming TV episodes and season returns, following **U.S. and Indian release dates**. Your shows, settings, activity history, and backups stay on your Mac. No ChatGPT sign-in, OpenAI API key, domain, or hosting account is needed.
 
-## Prerequisites
+## Open the app
 
-- Node.js `>=22.13.0`
-- Portable: Windows, macOS, or Linux; no Bash required
-- Managed Linux: managed Linux runtime with Bash, `flock`, `curl`, `sha256sum`, and GNU `timeout`
-- Git and `tar` (including Windows `tar.exe`) are required for publishing; portable publication does not require Bash
+The app is installed here:
 
-## Sites Lifecycle
-
-The Sites initializer copies the shared starter and selects managed-linux only when `SITES_MANAGED_LINUX_CONTAINER=1`; otherwise it selects portable. It saves the selection only in ignored `.sites-runtime/execution-profile.json`. Both profiles copy/configure first, then use the plugin's separate `install-dependencies.mjs` step to measure installation independently. Edit source under `app/` and follow the Sites skill for installation, preview, builds, and publishing.
-
-Run `node <plugin-root>/scripts/configure-execution-profile.mjs` only when the profile is unknown for the current checkout and environment. Profile changes do not alter tracked source or require reinstalling otherwise-valid dependencies; restart an existing preview to use the new selection. Do not commit or upload `.sites-runtime/`.
-
-This starter does not use `wrangler.jsonc`.
-
-Publish archives outside the source checkout or under its ignored `outputs/` directory. Local `.env*`, `.dev.vars*`, TypeScript build state, and tool runtime directories are ignored; keep the hosting manifest, migrations, and authored scripts in source control.
-
-`install:ci` runs `npm ci` once against the shared lockfile, disables parent-workspace discovery, and includes required dev/optional dependencies despite production/omit settings. Sharp defaults to prebuilt binaries unless explicitly configured otherwise. Do not overlap installers.
-
-- **Portable:** Preserve host HOME, npm cache, registry, proxy, temporary paths, retry/concurrency settings, and lifecycle-script policy. Use `--prefer-offline --no-audit --no-fund`.
-- **Managed Linux:** Use the existing project-local HOME/cache/tmp setup and Linux install lock, tarball preflight, and timeout. Restore the image-seeded npm cache only when its lockfile hash matches; retain network fallback. Builds keep their existing timeout. These helpers are not invoked by the portable profile.
-
-`scripts/sites-env.mjs` preserves the caller's HOME, npm cache, proxy, XDG, and temporary-directory configuration while defaulting Wrangler and Miniflare state to the checkout. If npm reports an unwritable cache, select a writable path with `npm_config_cache` for that install. The `dev` and `start` scripts also keep Wrangler logs inside the checkout. Generated `.sites-runtime/` and `.wrangler/` directories are disposable and ignored by Git.
-
-On portable, `npm run dev` uses `vinext dev` with HMR, starting at port 5173. Vinext records the running server in ignored `.vinext/` state, rejects an ordinary duplicate launch, and recovers stale state after a stopped process; exactly simultaneous starts can race. Pass `--port <port>` or `--hostname <host>` after `npm run dev --` when needed; keep portable previews on loopback.
-
-For managed Linux browser QA, follow the Sites skill's managed preview reference. The daemon runs the project's Vite dev script with `--host 0.0.0.0 --port 4173 --strictPort`; use the CLI's returned URL. The ignored local profile survives the daemon's cleared environment.
-
-The portable profile simulates ChatGPT sign-in only for loopback development requests. Visit `/signin-with-chatgpt?return_to=/` to sign in as `local_seedy` (`seedy@sites.test`, display name `Seedy`) and `/signout-with-chatgpt?return_to=/` to sign out. The development cookie preserves that identity across server restarts. Mock auth is disabled in the managed-linux profile and is not included in production builds; hosted authentication remains dispatch-owned.
-
-The Worker uses `vinext/server/fetch-handler`, including Vinext's config-aware image handling. After building, `npm start` runs that Worker locally through Wrangler on `127.0.0.1`, sharing `.wrangler/state` with dev preview and local D1 migrations; it does not deploy the site or simulate sign-in. Use the URL printed by the server. Pass `npm start -- --port <port>` to select a different built-preview port.
-
-Local previews use Miniflare's placeholder `Request.cf` metadata without a network lookup. Set `CLOUDFLARE_CF_FETCH_ENABLED=true` to opt into fetching preview metadata; this setting does not change hosted request metadata.
-
-Local tool usage metrics are disabled by default. Set `WRANGLER_SEND_METRICS=true` to opt in.
-
-## Included Shape
-
-- edit site code under `app/`
-- `app/chatgpt-auth.ts` provides optional dispatch-owned ChatGPT sign-in helpers
-- `.openai/hosting.json` declares optional Sites D1 and R2 bindings
-- `vite.config.ts` simulates declared bindings for local development
-- `worker/index.ts` is the production Worker entrypoint and preserves request-scoped connector bindings
-- `scripts/vite/` contains the maintained Vite integrations and the vendored Sites plugin license
-- `scripts/connector-preview/` contains the local connector preview Worker and session helpers
-- the remaining `scripts/` files select execution profiles and run installation, development, and builds; the plugin's helpers orchestrate the Sites lifecycle
-- `dist/` contains generated deployment output; `.vinext/`, `.wrangler/`, and `.sites-runtime/` contain ignored local tool state
-- `db/index.ts` reads the D1 binding from the Cloudflare Worker environment
-- `db/schema.ts` starts intentionally empty
-- `@cloudflare/workers-types` provides Worker types; `cloudflare-env.d.ts` declares optional `DB`/`BUCKET` bindings—update these declarations if binding names change
-- `examples/d1/` contains an optional D1 example surface
-- `drizzle.config.ts` supports local migration generation when needed
-
-## Workspace Auth Headers
-
-Signed-in visitors receive both `oai-authenticated-user-id` and `oai-authenticated-user-email`. Private Sites require every visitor to sign in; public Sites may also have anonymous visitors, for whom neither header is present.
-
-The user ID is stable for the same user on the same Site and different across Sites. Use it as the durable user key; use email and name for display or contact purposes.
-
-SIWC-authenticated workspace sites may also receive `oai-authenticated-user-full-name` when the user's SIWC profile has a non-empty `name` claim. The full-name value is percent-encoded UTF-8 and is accompanied by `oai-authenticated-user-full-name-encoding: percent-encoded-utf-8`.
-
-Treat the full name as optional and fall back to email when it is absent:
-
-```tsx
-import { headers } from "next/headers";
-
-export default async function Home() {
-  const requestHeaders = await headers();
-  const userId = requestHeaders.get("oai-authenticated-user-id");
-  const email = requestHeaders.get("oai-authenticated-user-email");
-  const encodedFullName = requestHeaders.get("oai-authenticated-user-full-name");
-  const fullName =
-    encodedFullName &&
-    requestHeaders.get("oai-authenticated-user-full-name-encoding") ===
-      "percent-encoded-utf-8"
-      ? decodeURIComponent(encodedFullName)
-      : null;
-
-  const displayName = fullName ?? email;
-  // ...
-}
+```text
+~/Applications/Next Up.app
 ```
 
-## Optional Dispatch-Owned ChatGPT Sign-In
+1. Open Finder and press **Command + Shift + G**.
+2. Enter `~/Applications` and press Return.
+3. Double-click **Next Up**.
+4. Keep it in your Dock if you want a quick shortcut.
 
-Import the ready-to-use helpers from `app/chatgpt-auth.ts` when the site needs optional or required ChatGPT sign-in:
+**No Terminal window or separate Node.js installation is needed to use the packaged app.**
 
-- Use `getChatGPTUser()` for optional signed-in UI.
-- Use the returned `userId` as the stable user key for user-owned records; do not use email as a durable identifier.
-- Use `requireChatGPTUser(returnTo)` for server-rendered pages that should send anonymous visitors through Sign in with ChatGPT.
-- In a Server Component, start sign-in with `<a href={chatGPTSignInPath(returnTo)} target="_top">`. The auth helper module is server-only; do not import it into a Client Component.
-- Do not use `fetch`, XHR, a client-side router, or a framework link that can prefetch the sign-in route. SIWC must start as a top-level navigation.
-- Never request the AuthAPI authorization endpoint directly. The dispatch-owned `/signin-with-chatgpt` route must start the SIWC flow.
-- Use `chatGPTSignOutPath(returnTo)` for browser sign-out links or actions.
-- Pass a same-origin relative `returnTo` path for the destination after sign-in or sign-out. The helper validates and safely encodes it.
-- Mark protected pages with `export const dynamic = "force-dynamic"` because they depend on per-request identity headers.
+A build copy is also in `release/Next Up.app` inside this project. Both copies use the same saved data. Opening another copy brings the running app forward.
 
-Dispatch owns `/signin-with-chatgpt`, `/signout-with-chatgpt`, `/callback`, the OAuth cookies, and identity header injection. Do not implement app routes for those reserved paths. Routes that do not import and call the helper remain anonymous-compatible.
+### Close the window or quit
 
-SIWC establishes identity only; it does not prove workspace membership. Use the Sites hosting platform's access policy controls for workspace-wide restrictions, or enforce explicit server-side membership or allowlist checks.
+- Closing the window keeps Next Up running in the **menu bar**, so it can refresh schedules and serve your calendar subscription.
+- Click its menu-bar icon and choose **Open Next Up** to return.
+- Choose **Quit Next Up**, or press **Command + Q**, to stop the app and its local service.
+- macOS may still deliver notifications that were already scheduled before you quit. Turn reminders off in Settings if you want to cancel pending release reminders.
 
-Use SIWC for account pages, user-specific dashboards, saved records, and write actions tied to the current ChatGPT user. Leave public content anonymous.
+### Open automatically at login
 
-## Local D1 migrations
+In Next Up, open **Settings** and switch on **Open at login**. If macOS requests approval, allow Next Up in **System Settings → General → Login Items**.
 
-For a D1-backed local preview, generate SQL with `npm run db:generate`. Build once through the Sites skill's build entrypoint (or `npm run build` for standalone use) to generate `dist/server/wrangler.json`, rebuilding if bindings change. From the project root, apply each pending migration in order:
+This option is off initially. Opening the app manually always works independently of login startup.
+
+## Add, remove, and browse shows
+
+| Task | How |
+| --- | --- |
+| Add a show | Click **Add a show**, search for its title, then click **Add**. |
+| Remove a show | Use the trash icon on its card or **Remove show** in its details. |
+| Undo a removal | Click **Undo** in the notification before it disappears. |
+| See upcoming releases | Open **Overview** or **Release calendar**. |
+| View one show's schedule | Click its poster or title. |
+| Narrow the list | Use the release-window, season-status, and streaming-service filters. |
+| Check updates manually | Click the refresh icon at the top of the window. |
+| See announcements and moved dates | Open **What changed**. Each change includes its source. |
+
+Your existing list is migrated automatically on the app's first launch. The original database is retained as a migration source and is not overwritten by installation.
+
+## Check off seasons with Watch Next
+
+Open **Watch Next** to see what you’ve watched and what’s still available to watch. Use the service filter to narrow the list.
+
+- Open any show and check **Season 1**, **Season 2**, and any other seasons you’ve seen. Each checkbox applies only to that season. Uncheck it to clear its watched marks.
+- **Continue watching** shows your next unwatched season. Use **Season done** to check it off directly. For an airing season, **Catch up** checks off the episodes already released and leaves later episodes for when they come out.
+- Use **Episode details** if you want to make a more precise correction. Existing episode checkmarks still count toward season progress.
+- **Saved for Later** holds shows you save from search, For You, or a show's details. Newly saved titles stay off the release calendar until you start tracking them or add them to My Shows.
+- **Caught up** lists shows with no released episodes left to watch. The next released episode moves the show back to Continue watching.
+- Episodes released together stay in the backlog until you check them off. In **Release Calendar**, **Show past releases** lets you revisit the original date and see how many episodes dropped together.
+
+Watch progress and Saved for Later are included in local backups and JSON exports. Checkmarks are yours to set and follow TVmaze’s recorded U.S. and Indian release dates.
+
+## Discover shows with For You
+
+Open **For You → New premieres**. **All releases** shows dated debuts and new-season premieres in date order. **Top matches** ranks them against your library. Filter by **Region**, **Platform**, or **Language**. **Show more** expands each list, including releases from the past 60 days.
+
+India combines TVmaze with OTTweek’s release calendar and selected announcements from Netflix, About Amazon India, and JioStar. That includes both Indian originals and international series scheduled for India. A release appears once with all listed platforms and its source links. The platform filter matches any service on the card. The view checks for new dates during use and keeps saved results if a source is temporarily unavailable.
+
+Use **Based on** to match against a single followed show. Switch to **Similar shows** for recommendations from the wider TVmaze catalog, or select **More like this** in a followed show's details. Similar shows starts a background catalog download on its first visit. Ranking runs locally on your Mac.
+
+- **Add** puts a recommendation in My Shows and adds its known dates to your calendar. An announcement can track a premiere before a full episode schedule is published.
+- **Save for Later** keeps the recommendation in Watch Next.
+- **More like this** on a recommendation card gives similar shows more weight in the combined feed. Click it again to remove that preference.
+- **Not interested** hides a title. Use **Hidden shows → Show again** if you change your mind.
+
+Recommendation feedback is saved locally and included in JSON backups.
+
+## Season status and “Coming soon”
+
+Shows stay in your list after a season finishes.
+
+- **Coming soon:** a future season premiere has an announced date. Open the show for its countdown.
+- **Airing / New today / Premieres today:** the provider lists upcoming or today's releases.
+- **Renewed · date TBA:** a further season is listed, or you have saved a confirmed renewal, without an announced premiere date.
+- **Return date unannounced:** no upcoming date or confirmed next season is available.
+- **Series ended:** the provider lists the series as ended and there are no upcoming episodes.
+- **Cancelled:** you have saved a confirmed cancellation with a source link.
+
+In a show's details, **Confirmed season status** lets you record a verified renewal or cancellation. An HTTPS source link is required. The app does not guess whether an ended series was cancelled or completed as planned.
+
+## Enable Mac reminders
+
+1. Open **Settings → Release reminders**.
+2. Turn on **Mac notifications** and allow the macOS permission prompt.
+3. Choose how early to be reminded about **season premieres** and **episode releases**.
+4. Choose the reminder hour.
+5. Use **Send test notification** to check delivery.
+
+Open an individual show to turn premiere or episode reminders off for that show.
+
+**Reminder times use your Mac's local time zone.** Events retain their US release date. These are date-only reminders, not a promise that an episode is available at that exact hour.
+
+If permission is denied, enable Next Up in **System Settings → Notifications**, then try the switch again. The app schedules up to the next 60 reminders and updates that schedule as dates or settings change. Focus modes and macOS notification settings can affect presentation.
+
+## Live Apple Calendar subscription
+
+Use a subscription when you want Apple Calendar to pick up new episodes, moved dates, and changes to your followed list automatically.
+
+1. Open Next Up and go to **Settings → Your calendar, too**.
+2. Click **Subscribe in Apple Calendar**.
+3. In Calendar, confirm **Subscribe**.
+4. Give the calendar a name, such as **Next Up**.
+5. Set **Location** to **On My Mac**.
+6. Set **Auto-refresh** to **Every hour**, or your preferred interval, and finish setup.
+
+Calendar controls the fetch interval. You can refresh sooner with **View → Refresh Calendars**. To change the interval later, control-click the subscription in Calendar and choose **Get Info**.
+
+If the button does not open the subscription prompt, click **Copy subscription link**. In Apple Calendar, choose **File → New Calendar Subscription**, paste the link, then follow the steps above. You can subscribe to only one show from its detail panel instead of subscribing to the whole list.
+
+### What updates, and when
+
+- The subscription reflects your followed shows and their provider-listed dates, including recent releases from the last 90 days and all announced future releases.
+- A moved episode keeps the same event identity, so Calendar can update its date.
+- Removing a show removes its entries from the feed on Calendar's next refresh.
+- Subscription events are read-only in Apple Calendar. Change the followed list in Next Up.
+- The subscription address stays the same across app restarts and in-app backup restores.
+- **Keep Next Up running in the menu bar for Calendar to fetch updates.** When your Mac is asleep or the app is quit, Calendar keeps previously fetched events and can fetch again after the app returns.
+- This is a **local Mac subscription**. Its loopback address cannot be fetched by your phone, iCloud servers, or Google Calendar's servers. Choose **On My Mac**, not iCloud.
+
+The feed stays on this computer and uses a private subscription key. Keep its link private. It does not publish your list online or require permission to read your other calendars.
+
+### One-time calendar export
+
+**Export all releases (.ics)** saves a snapshot you can import into Apple Calendar or Google Calendar. A single-show export is also available in its details.
+
+The exported file does not update automatically. Use the live subscription for ongoing updates in Apple Calendar on this Mac. Avoid importing repeated snapshots into the live subscription; choose one approach for the same shows to prevent overlapping calendars.
+
+[Apple's subscription instructions](https://support.apple.com/guide/calendar/subscribe-to-calendars-icl1022/mac)
+
+## Automatic backups and restore
+
+Open **Settings → A little peace of mind**.
+
+- A local daily backup is created while the app runs. The latest **14 daily backups** are retained.
+- **Back up now** creates an additional manual backup.
+- **Export JSON** saves a portable backup containing your followed list, cached schedules, reminder preferences, confirmed statuses, and activity history.
+- **Restore JSON file** lets you choose an exported backup.
+- **Restore** beside a saved local backup restores that version.
+
+Restoration replaces your current list and reminder preferences. The app validates the backup first, asks you to confirm in the interface, and saves a **Before restore** safety backup before making changes. Use that safety backup to reverse a restore.
+
+An intentionally empty list remains empty after a restart or restore. Restoring through the app preserves the calendar subscription key, so you do not need to subscribe again.
+
+## Where your data lives
+
+Use **Settings → Show data folder**, or open this folder in Finder with **Command + Shift + G**:
+
+```text
+~/Library/Application Support/Next Up
+```
+
+| Item | Purpose |
+| --- | --- |
+| `next-up.sqlite` | Your list, cached schedules, settings, activity, and local calendar key |
+| `backups/` | Daily, manual, and pre-restore JSON backups |
+| `app.log` | Local service diagnostics |
+
+To make a complete folder backup, **quit Next Up first**, then copy this folder. Copying or updating `Next Up.app` does not replace your data folder.
+
+On another Mac, install the app and use **Restore JSON file** to bring over your list. This build is for **Apple Silicon Macs running macOS 13.5 or newer**. It is locally signed for personal use, not notarized for public App Store distribution.
+
+## Internet access and privacy
+
+The app displays saved dates immediately and checks for updated schedules in the background. It checks periodically while running, with a six-hour provider cache. The refresh button requests an earlier check.
+
+Internet is needed for new-show search, fresh TVmaze data, and artwork for newly added shows. Cached schedules, the included artwork, and fonts work offline. Failed refreshes leave your saved data available and show a notice.
+
+Both the app service and calendar feed listen only on this computer's loopback interface. The app does not call ChatGPT, OpenAI, or the earlier hosted site. A phone cannot connect to this local address.
+
+## Troubleshooting
+
+### The app does not open
+
+Open `~/Applications/Next Up.app` directly in Finder. If you still have a running copy, bring it forward using the menu-bar icon. Quit and reopen the app if its local service has stopped.
+
+### Calendar shows old dates or cannot refresh
+
+Keep Next Up running, then use **View → Refresh Calendars** in Apple Calendar. Check that the subscription is saved **On My Mac**. If the app reports a calendar port conflict, quit other copies of Next Up and reopen it.
+
+The app uses local port **43817** for its stable subscription feed. Do not expose this port to the internet. If the data folder is deleted or replaced with a different Mac's database, copy the new subscription link and subscribe again.
+
+### Notifications do not appear
+
+Check Next Up's notification permission and your Mac's Focus settings. Make sure global reminders and the relevant per-show option are enabled. Only future reminder times can be scheduled.
+
+### Search or fresh dates fail
+
+Check your internet connection and try again. TVmaze may be temporarily unavailable. Your saved list and dates remain available.
+
+### A restore fails
+
+Choose a Next Up JSON backup under 12 MB. Invalid or incomplete files are rejected before your saved list is changed. You can also restore one of the app's existing local backups.
+
+## Build or develop from source
+
+Source development requires Node.js 22.13 or newer. Building the Mac bundle also requires Xcode's command-line tools and an Apple Silicon Mac. The packaged app itself includes its own Node runtime.
+
+From Terminal:
 
 ```sh
-node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0000_example.sql
+git clone https://github.com/imfeelingtheagi/next-up.git
+cd next-up
+npm ci
+npm run check
+npm test
+npm run desktop:build
 ```
 
-Replace the filename with the pending migration and `DB` with your D1 binding name if different. Use `.wrangler/state`, not `.wrangler/state/v3`; Wrangler adds the versioned directories. Do not replay migrations already applied locally. This updates only the preview database; publishing applies production migrations separately.
+The first desktop build downloads a standalone Node runtime from the official Node.js site and checks its SHA-256 checksum. Later builds reuse the local cache. Output is `release/Next Up.app`.
 
-## Diagnostic Commands
+Quit the running app before replacing the installed copy with a rebuilt bundle. Your Application Support data is retained.
 
-- `npm run install:ci`: perform the one locked dependency install
-- `npm run dev`: start the Vite/Vinext development server
-- `npm run build`: build the deployable Sites artifact
-- `npm run start`: preview the built Worker locally with D1/R2 support
-- `npm run db:generate`: generate Drizzle migrations after schema changes
+| Command | Purpose |
+| --- | --- |
+| `npm start` | Opens the build copy of the Mac app when available; otherwise starts the browser version. |
+| `npm run desktop:build` | Builds and locally signs the self-contained Mac app. |
+| `npm run desktop:open` | Opens `release/Next Up.app`. |
+| `npm run build` | Builds only the browser interface. |
+| `npm run serve` | Runs the browser version at `http://127.0.0.1:4317` without opening a browser. |
+| `npm run check` | Checks TypeScript types. |
+| `npm test` | Runs storage, server, activity, reminder, backup, and calendar tests. |
 
-When using the Sites plugin, follow its skill instructions for installation, builds, and publishing. These npm commands remain available for standalone use.
+The browser version uses the desktop database once it exists. Quit the desktop app before using the browser server for development. Native notifications, login startup, and the stable subscription feed are provided by the Mac app.
 
-The portable build runs Vinext directly without a host `timeout` command. The managed-linux build uses `scripts/build-verified.sh` and its existing `SITES_BUILD_TIMEOUT` setting.
+## Earlier hosted copy
 
-## Learn More
+The earlier hosted deployment is separate from this repository and the Mac app. The hosting files in the source are historical deployment records.
 
-- [vinext Documentation](https://github.com/cloudflare/vinext)
-- [Drizzle D1 Guide](https://orm.drizzle.team/docs/get-started/d1-new)
+## Credits
+
+Data and artwork: [TVmaze](https://www.tvmaze.com), [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Fonts: DM Sans and Manrope, under the SIL Open Font License; see [DM Sans license](public/fonts/OFL-DM-Sans.txt) and [Manrope license](public/fonts/OFL-Manrope.txt). The packaged Node runtime includes its license in the app's resources.
