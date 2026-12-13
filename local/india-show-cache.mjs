@@ -23,6 +23,7 @@ export function indiaShow(releases, previous, checkedAt) {
   const { id, name, summary, platform, genres, poster, language, sourceUrl } = latest;
   return withIndiaReleases({
     id, name, summary, platform, genres, poster, language, sourceUrl, backdrop: null, officialUrl: null,
+    cast:latest.cast,directors:latest.directors,runtimeMinutes:latest.runtimeMinutes,
     status: 'To Be Determined', region: 'IN', episodes: [],
   }, releases, checkedAt, previous);
 }

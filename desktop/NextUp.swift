@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 
 @MainActor
 final class AppDelegate:NSObject,NSApplicationDelegate,WKNavigationDelegate,WKUIDelegate,WKScriptMessageHandlerWithReply,UNUserNotificationCenterDelegate {
+ let integrations=MacIntegrations()
  var window:NSWindow!;var web:WKWebView!;var statusItem:NSStatusItem!;var child:Process?;var serverURL:URL?;var pollTimer:Timer?;var output="";var signature="";var quitting=false
  let dataURL=FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("Next Up",isDirectory:true)
  func applicationDidFinishLaunching(_ notification:Notification){
@@ -20,7 +21,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate,WKNavigationDelegate,WKUI
   menu.addItem(.separator());menu.addItem(withTitle:"Settings…",action:#selector(showSettings),keyEquivalent:",").target=self
   menu.addItem(.separator());menu.addItem(withTitle:"Hide Next Up",action:#selector(NSApplication.hide(_:)),keyEquivalent:"h");menu.addItem(withTitle:"Quit Next Up",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
   let edit=NSMenuItem(title:"Edit",action:nil,keyEquivalent:"");let edits=NSMenu(title:"Edit");edit.submenu=edits
-  for (name,selector,key) in [("Undo","undo:","z"),("Cut","cut:","x"),("Copy","copy:","c"),("Paste","paste:","v"),("Select All","selectAll:","a")]{edits.addItem(withTitle:name,action:Selector(selector),keyEquivalent:key)};main.addItem(edit);NSApp.mainMenu=main
+  for (name,selector,key) in [("Undo","undo:","z"),("Cut","cut:","x"),("Copy","copy:","c"),("Paste","paste:","v"),("Select All","selectAll:","a")]{edits.addItem(withTitle:name,action:Selector(selector),keyEquivalent:key)};main.addItem(edit);installGuideMenu(main);NSApp.mainMenu=main
   statusItem=NSStatusBar.system.statusItem(withLength:NSStatusItem.squareLength);statusItem.button?.image=NSImage(systemSymbolName:"play.tv",accessibilityDescription:"Next Up");statusItem.button?.toolTip="Next Up — your TV and movie guide"
   let statusMenu=NSMenu();statusMenu.addItem(withTitle:"Open Next Up",action:#selector(showWindow),keyEquivalent:"").target=self;statusMenu.addItem(withTitle:"What changed",action:#selector(showActivity),keyEquivalent:"").target=self;statusMenu.addItem(withTitle:"Settings…",action:#selector(showSettings),keyEquivalent:"").target=self;statusMenu.addItem(.separator());statusMenu.addItem(withTitle:"Quit Next Up",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q");statusItem.menu=statusMenu
  }
@@ -56,7 +57,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate,WKNavigationDelegate,WKUI
  func poll(){
   guard let base=serverURL else{return}
   var request=URLRequest(url:base.appendingPathComponent("api/desktop-state"));request.timeoutInterval=8
-  URLSession.shared.dataTask(with:request){data,_,_ in guard let data=data,let object=try? JSONSerialization.jsonObject(with:data) as? [String:Any] else{return};DispatchQueue.main.async{let count=object["unreadActivity"] as? Int ?? 0;NSApp.dockTile.badgeLabel=count > 0 ? String(count) : nil;self.schedule(object["reminders"] as? [[String:Any]] ?? [])}}.resume()
+  URLSession.shared.dataTask(with:request){data,_,_ in guard let data=data,let object=try? JSONSerialization.jsonObject(with:data) as? [String:Any] else{return};DispatchQueue.main.async{let count=object["unreadActivity"] as? Int ?? 0;NSApp.dockTile.badgeLabel=count > 0 ? String(count) : nil;self.integrations.refresh(object,owner:self);self.schedule(object["reminders"] as? [[String:Any]] ?? [])}}.resume()
  }
  func schedule(_ reminders:[[String:Any]]){
   let next=String(data:(try? JSONSerialization.data(withJSONObject:reminders,options:[.sortedKeys])) ?? Data(),encoding:.utf8) ?? ""
@@ -91,6 +92,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate,WKNavigationDelegate,WKUI
   guard message.frameInfo.isMainFrame,let base=serverURL,let origin=message.frameInfo.request.url,origin.host==base.host,origin.port==base.port,let body=message.body as? [String:Any],let action=body["action"] as? String else{replyHandler(nil,"This action is available only in the local app.");return}
   switch action{
   case "subscribeCalendar","copySubscription":subscriptionAction(action,show:body["show"],reply:replyHandler)
+  case "updates":integrations.checkUpdates(manual:true,reply:replyHandler)
   case "status":nativeStatus(replyHandler)
   case "sync":signature="";poll();replyHandler(["ok":true],nil)
   case "setLogin":do{if body["enabled"] as? Bool==true{try SMAppService.mainApp.register()}else{try SMAppService.mainApp.unregister()};nativeStatus(replyHandler)}catch{replyHandler(nil,error.localizedDescription)}
@@ -105,7 +107,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate,WKNavigationDelegate,WKUI
  func webView(_ webView:WKWebView,createWebViewWith configuration:WKWebViewConfiguration,for navigationAction:WKNavigationAction,windowFeatures:WKWindowFeatures)->WKWebView?{if let url=navigationAction.request.url,url.scheme=="https"{NSWorkspace.shared.open(url)};return nil}
  func webView(_ webView:WKWebView,runOpenPanelWith parameters:WKOpenPanelParameters,initiatedByFrame frame:WKFrameInfo,completionHandler:@escaping([URL]?)->Void){let panel=NSOpenPanel();panel.allowedContentTypes=[.json];panel.allowsMultipleSelection=false;panel.beginSheetModal(for:window){result in completionHandler(result == .OK ? panel.urls:nil)}}
  nonisolated func userNotificationCenter(_ center:UNUserNotificationCenter,willPresent notification:UNNotification,withCompletionHandler completionHandler:@escaping(UNNotificationPresentationOptions)->Void){completionHandler([.banner,.sound,.list])}
- nonisolated func userNotificationCenter(_ center:UNUserNotificationCenter,didReceive response:UNNotificationResponse,withCompletionHandler completionHandler:@escaping()->Void){DispatchQueue.main.async{self.showWindow();if let id=response.notification.request.content.userInfo["showId"] as? Int{self.web.evaluateJavaScript("window.dispatchEvent(new CustomEvent('next-up-show',{detail:\(id)}))",completionHandler:nil)};completionHandler()}}
+ nonisolated func userNotificationCenter(_ center:UNUserNotificationCenter,didReceive response:UNNotificationResponse,withCompletionHandler completionHandler:@escaping()->Void){DispatchQueue.main.async{self.showWindow();if let id=response.notification.request.content.userInfo["showId"] as? Int,id>0{self.web.evaluateJavaScript("window.dispatchEvent(new CustomEvent('next-up-show',{detail:\(id)}))",completionHandler:nil)}else{self.navigate((response.notification.request.content.userInfo["showId"] as? Int)==(-1) ? "activity" : "calendar")};completionHandler()}}
 }
 @main
 struct NextUpMain {

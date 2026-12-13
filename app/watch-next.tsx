@@ -2,6 +2,7 @@
 
 import { useState, type ComponentType, type ReactNode } from 'react';
 import { Bookmark, Check, ChevronRight, ListChecks, Play, Plus, Tv, X } from 'lucide-react';
+import { subscribed } from '../local/guide.mjs';
 import { movieLabel } from '../local/media.mjs';
 import { dateLabel, showToday, servicesFor } from './lib/dates';
 import { progressFor, seasonsFor, watchEpisodes, watchKey } from '../local/watch-progress.mjs';
@@ -34,18 +35,18 @@ export function WatchNext({ shows, saved, today, busy, onOpen, onSearch, onSave,
   const movies = shows.filter(show => show.mediaType === 'movie' && show.watch?.mode !== 'later' && matchesService(show));
   const unwatched = movies.filter(movie => !movie.watch?.watched.includes('movie'));
   const seen = movies.filter(movie => movie.watch?.watched.includes('movie'));
-  const ready = unwatched.filter(movie => movie.premiereDate && movie.premiereDate <= showToday(movie, today));
+  const ready = unwatched.filter(movie => subscribed(movie,showToday(movie,today)) || movie.choice?.notify!=='subscription'&&movie.premiereDate && movie.premiereDate <= showToday(movie, today));
   const waiting = unwatched.filter(movie => !ready.includes(movie))
     .sort((a, b) => (a.premiereDate ?? '9999').localeCompare(b.premiereDate ?? '9999'));
   const series = shows.filter(show => show.mediaType !== 'movie');
-  const tracking = series.filter(show => show.watch?.mode === 'watching' && matchesService(show))
+  const tracking = series.filter(show => (show.watch?.mode === 'watching'||show.choice?.status==='watching') && matchesService(show))
     .map(show => {
       const seasons = seasonsFor(show.episodes, show.watch?.watched, showToday(show, today));
       return { show, seasons, remaining: seasons.filter(season => season.watchedCount < season.releasedCount) };
     });
   const continueWatching = tracking.filter(item => item.remaining.length);
   const caughtUp = tracking.filter(item => !item.remaining.length);
-  const setup = series.filter(show => !show.watch && matchesService(show));
+  const setup = series.filter(show => !show.watch && show.choice?.status!=='watching' && matchesService(show));
   const queue = saved.filter(matchesService);
   const total = continueWatching.reduce((count, item) => count + item.remaining.length, 0);
   const completed = tracking.reduce((count, item) => count + item.seasons.filter(season => season.checked && !season.airing).length, 0);
@@ -77,7 +78,7 @@ export function WatchNext({ shows, saved, today, busy, onOpen, onSearch, onSave,
 
   function movieRow(movie: Show) {
     const watched = movie.watch?.watched.includes('movie');
-    const label = movie.premiereDate ? movieLabel(movie) + ' · ' + dateLabel(movie.premiereDate, {month:'short',day:'numeric',year:'numeric'}) : 'OTT date unknown';
+    const label = subscribed(movie,showToday(movie,today))?'Streaming now · '+(movie.streaming?.join(', ')||movie.platform):movie.choice?.notify==='subscription'&&!movie.dates?.subscription?'Waiting for subscription':movie.premiereDate ? movieLabel(movie) + ' · ' + dateLabel(movie.premiereDate, {month:'short',day:'numeric',year:'numeric'}) : 'OTT date unknown';
     return row(movie, label, 'India' + (movie.language ? ' · ' + movie.language : ''),
       <button className="small-button watch-mark" disabled={busy}
         onClick={() => onSave({id: movie.id, action:'movie', watched: !watched}, movie.name)}>

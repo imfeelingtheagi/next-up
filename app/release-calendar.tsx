@@ -38,7 +38,7 @@ export function ReleaseCalendar({ shows, today, month, onMonth, range, onOpen, P
           day = new Map();
           byDate.set(episode.date, day);
         }
-        const key = `${show.id}:${episode.season}`;
+        const key = `${show.id}:${episode.season}:${episode.kind||''}`;
         let batch = day.get(key);
         if (!batch) {
           batch = { show, episodes: [] };
@@ -87,17 +87,16 @@ export function ReleaseCalendar({ shows, today, month, onMonth, range, onOpen, P
           const date = `${month}-${String(index + 1).padStart(2, '0')}`;
           const releases = [...(groups.get(date)?.values() ?? [])];
           return <button key={date} className={`calendar-day ${date === today ? 'is-today' : ''} ${date === selectedDay ? 'selected' : ''} ${releases.length ? 'has-releases' : ''}`}
-            aria-label={`${dateLabel(date, { month: 'long', day: 'numeric' })}, ${releases.length} releases`}
             aria-pressed={selectedDay === date} onClick={() => setSelected(selectedDay === date ? null : date)}>
-            <span className="day-number">{index + 1}</span>
+            <span className="day-number">{index + 1}</span><span className="sr-only">{dateLabel(date,{month:"long",year:"numeric"})} · {releases.length} releases</span>
             <span className="day-shows">
-              {releases.slice(0, 2).map(({ show, episodes }) => <span key={`${show.id}:${episodes[0].season}`}
+              {releases.slice(0, 2).map(({ show, episodes }) => <span key={`${show.id}:${episodes[0].season}:${episodes[0].kind||''}`}
                 className={episodes.some(episode => episode.movie || episode.number === 1) ? 'premiere-label' : ''}>
                 {show.name}{episodes.length > 1 ? ` · ${episodes.length} ep` : ''}
               </span>)}
               {releases.length > 2 && <small>+{releases.length - 2} more</small>}
             </span>
-            <span className="mobile-day-dots">{releases.slice(0, 3).map(({ show, episodes }) => <i key={`${show.id}:${episodes[0].season}`} />)}</span>
+            <span className="mobile-day-dots">{releases.slice(0, 3).map(({ show, episodes }) => <i key={`${show.id}:${episodes[0].season}:${episodes[0].kind||''}`} />)}</span>
           </button>;
         })}
       </div>
@@ -119,9 +118,9 @@ export function ReleaseCalendar({ shows, today, month, onMonth, range, onOpen, P
           const watched = recorded.filter(episode => show.watch?.watched.includes(watchKey(episode))).length;
           const progress = first.movie ? (show.watch?.watched.includes('movie') ? 'Watched' : released ? 'Released' : 'India · Movie') : released && show.watch?.mode === 'watching' && recorded.length
             ? watched === recorded.length ? 'Watched' : `${recorded.length - watched} unwatched` : null;
-          return <button className="month-release" key={`${show.id}:${first.season}`} onClick={() => onOpen(show.id)}>
+          return <button className="month-release" key={`${show.id}:${first.season}:${first.kind||''}`} onClick={() => onOpen(show.id)}>
             <Poster show={show} />
-            <div><strong>{show.name}</strong><p>{first.movie ? first.name + ' · ' + show.platform : isBatch ? `Season ${first.season} · ${episodes.length} episodes together` : episodeCode(first)}</p>
+            <div><strong>{show.name}</strong><p>{first.movie ? first.name + ' · ' + (first.kind==='theater'?'India':show.platform) : isBatch ? `Season ${first.season} · ${episodes.length} episodes together` : episodeCode(first)}</p>
               {progress ? <span className="accent">{progress}</span> : date < today ? <span>Released</span> :
                 episodes.some(episode => episode.movie || episode.number === 1) ? <span className="accent">Season premiere</span> : null}
             </div>

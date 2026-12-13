@@ -17,6 +17,32 @@ export function createPremiereSchedule({ tv, now, getSetting, setSetting, signal
   const setting = 'recommendationPremiereSchedule';
   let snapshot = getSetting(setting, {});
   let task;
+  let credits = getSetting('premiereCredits',{})
+  let creditTask
+  let checkedCredits=-Infinity
+  function checkCredits(){
+    const time=now().getTime()
+    if(creditTask||time-checkedCredits<6*60*60_000||!getSetting('preferences',{}).guide?.people?.length)return
+    const upcoming=[...showsById().values()].filter(s=>Date.parse(s.premiereDate)>=time-DAY)
+      .sort((a,b)=>a.premiereDate.localeCompare(b.premiereDate))
+    const due=upcoming.filter(s=>!credits[s.id]||time-credits[s.id].time>=7*DAY).slice(0,18)
+    if(!due.length)return
+    checkedCredits=time
+    const next=Object.fromEntries(upcoming.filter(s=>credits[s.id]).map(s=>[s.id,credits[s.id]]))
+    // Match credits locally without sending the user's followed names to TVmaze.
+    creditTask=(async()=>{
+      for(const show of due){
+        if(signal.aborted)return
+        const raw=await tv('/shows/'+show.id+'?embed[]=cast&embed[]=crew',{signal}).catch(()=>null)
+        if(signal.aborted)return
+        if(raw?.id!==show.id||!raw._embedded)continue
+        const people=(rows,type)=>[...new Set((rows||[]).filter(row=>!type||row.type===type)
+          .map(row=>row.person?.name).filter(Boolean))].slice(0,30)
+        next[show.id]={time,cast:people(raw._embedded.cast),creators:people(raw._embedded.crew,'Creator'),directors:people(raw._embedded.crew,'Director')}
+      }
+      if(!signal.aborted){setSetting('premiereCredits',next);credits=next}
+    })().catch(()=>{}).finally(()=>{creditTask=null})
+  }
   let error = null;
   let lastAttempt = -Infinity;
 
@@ -85,12 +111,16 @@ export function createPremiereSchedule({ tv, now, getSetting, setSetting, signal
         if (!signal.aborted) error = refreshError;
       }).finally(() => { task = null; });
     }
-    return { shows: showsById(), syncing: Boolean(task), error };
+    if(!task)checkCredits()
+    return { shows: showsById(), syncing: Boolean(task||creditTask), error };
   }
 
   function showsById() {
     const shows = new Map();
-    for (const show of [...(snapshot.listed?.shows ?? []), ...(snapshot.episodes?.shows ?? [])]) shows.set(show.id, show);
+    for (const show of [...(snapshot.listed?.shows ?? []), ...(snapshot.episodes?.shows ?? [])]){
+      const info=credits[show.id]
+      shows.set(show.id,info?{...show,cast:info.cast,creators:info.creators,directors:info.directors}:show)
+    }
     return shows;
   }
 

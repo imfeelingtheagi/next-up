@@ -1,3 +1,4 @@
+import {sameFilm} from './film-sources.mjs'
 import { setTimeout as delay } from 'node:timers/promises';
 import { releaseRegion, seed } from './catalog.mjs';
 import { releaseToday } from './features.mjs';
@@ -25,7 +26,7 @@ function catalogShow(show, premiereDate) {
     name: show.name,
     genres,
     summary,
-    type: show.type,
+    type: show.type, runtimeMinutes:show.averageRuntime||show.runtime||undefined,status:show.status,
     language: show.language,
     rating: show.rating?.average,
     platform: platformLabel((show.webChannel || show.network).name),
@@ -134,7 +135,14 @@ export function createRecommendationCatalog({ db, tv, now, getSetting, setSettin
     }).finally(() => { syncTask = null; });
   }
 
-  function recommendations(followed, feedback, focusId, retry = false, savedIds = [], media = 'all') {
+  function editions(followed,saved=[]){
+    const tracked=[...followed,...saved].filter(s=>s.mediaType==='movie')
+    return india.movies().map(film=>{
+      const match=tracked.find(s=>s.id===film.id||sameFilm(s,film))
+      return match&&film.id!==match.id?{...film,id:match.id}:film
+    })
+  }
+  function recommendations(followed, feedback, focusId, retry = false, savedIds = [], media = 'all',filters={}) {
     const indiaState = followed.length ? india.get(retry) : {};
     const films = india.movies();
     if (media === 'movie') {
@@ -149,7 +157,7 @@ export function createRecommendationCatalog({ db, tv, now, getSetting, setSettin
       const filmIndex = buildRecommendationIndex([...films, ...liked]);
       return {
         picks: rankRecommendations(filmIndex, followed, feedback, {
-          focusId, savedIds, media, candidateIds: candidates, limit: films.length,
+          filters, focusId, savedIds, media, candidateIds: candidates, limit: films.length,
         }),
         hidden: hiddenShows(feedback, known),
         catalog: { count: films.length, syncing: Boolean(indiaState.syncing), error: indiaState.error || null },
@@ -167,11 +175,11 @@ export function createRecommendationCatalog({ db, tv, now, getSetting, setSettin
     }
     let picks = [];
     if (index && followed.length) {
-      const key = JSON.stringify([media, focusId, followed.map(show => [show.id, show.checkedAt]), feedback, savedIds]);
+      const key = JSON.stringify([filters,media, focusId, followed.map(show => [show.id, show.checkedAt,show.choice]), feedback, savedIds]);
       if (!rankedCache.has(key)) {
         if (rankedCache.size >= 8) rankedCache.clear();
         const anchors = followed.map(show => ({ ...starterMetadata.get(show.id), ...show }));
-        rankedCache.set(key, rankRecommendations(index, anchors, feedback, { focusId, savedIds, media }));
+        rankedCache.set(key, rankRecommendations(index, anchors, feedback, { filters, focusId, savedIds, media }));
       }
       picks = rankedCache.get(key);
     }
@@ -198,7 +206,7 @@ export function createRecommendationCatalog({ db, tv, now, getSetting, setSettin
     }).sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  function premieres(followed, feedback, focusId, retry, saved, region, media = 'all') {
+  function premieres(followed, feedback, focusId, retry, saved, region, media = 'all',filters={}) {
     const scheduleState = media === 'movie' ? { shows: new Map(), syncing: false } : schedule.get(retry);
     const indiaState = region === 'US' ? { rows: india.rows(), syncing: false, error: null } : india.get(retry);
     const { shows } = scheduleState;
@@ -226,7 +234,7 @@ export function createRecommendationCatalog({ db, tv, now, getSetting, setSettin
       if (!show.returning && match?.premiereDate === show.premiereDate) {
         releaseSources.push({ name: match.source ?? 'TVmaze', url: match.sourceUrl });
       }
-      const release = { ...show, id: match?.id ?? show.id, announcementId: show.id,
+      const release = { ...show, cast:show.cast?.length?show.cast:match?.cast,creators:match?.creators,directors:show.directors?.length?show.directors:match?.directors,id: match?.id ?? show.id, announcementId: show.id,
         poster: match?.poster ?? show.poster, releaseSources };
       if (!show.returning && index !== undefined) entries[index] = release;
       else entries.push(release);
@@ -235,7 +243,7 @@ export function createRecommendationCatalog({ db, tv, now, getSetting, setSettin
     const { upcoming, recent } = buildPremiereCards(media === 'movie' ? [] : entries, followed, saved, feedback, region, dates, cutoffs);
     // Movies already have a cross-platform identity, distinct from same-name series.
     if (media !== 'tv' && region !== 'US') {
-      for (const film of india.movies()) {
+      for (const film of editions(followed,saved)) {
         if (feedback[film.id]?.rating === 'hide') continue;
         if (film.premiereDate >= dates.IN) upcoming.push(film);
         else if (film.premiereDate >= cutoffs.IN) recent.push(film);
@@ -258,7 +266,7 @@ export function createRecommendationCatalog({ db, tv, now, getSetting, setSettin
       const premiereIndex = buildRecommendationIndex([...documents.values()]);
       const anchors = followed.map(show => ({ ...starterMetadata.get(show.id), ...show }));
       return rankRecommendations(premiereIndex, anchors, feedback, {
-        focusId, limit: media === 'movie' ? candidates.length : limit, savedIds: [...savedIds], matchLanguage: false,
+        filters, focusId, limit: media === 'movie' ? candidates.length : limit, savedIds: [...savedIds], matchLanguage: false,
         candidateIds: new Set(candidates.map(show => show.id)),
       });
     }
@@ -277,10 +285,10 @@ export function createRecommendationCatalog({ db, tv, now, getSetting, setSettin
   }
 
   return {
-    recommendations, premieres,
+    recommendations, premieres, knownPremieres, refreshSchedule:()=>schedule.get(false),
     contains: id => knownPremieres().has(id) || Boolean(readOne.get(id)),
     indiaReleases: () => india.rows(),
-    movies: india.movies, searchMovies: india.searchMovies, movieRefreshDue: india.movieRefreshDue, movieSyncing: india.syncing,
+    offers:india.offers,movies: india.movies, searchMovies: india.searchMovies, movieRefreshDue: india.movieRefreshDue, movieSyncing: india.syncing,
     refreshIndia: retry => india.refresh(retry),
     close: () => controller.abort(),
   };

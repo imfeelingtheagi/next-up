@@ -25,7 +25,7 @@ const nodeRoot=path.join(cache,`node-${meta.version}-darwin-arm64`);
 if(!existsSync(nodeRoot))run('/usr/bin/tar',['-xzf',path.join(cache,meta.archive),'-C',cache]);
 const bundle=path.join(release,'Next Up.app'),contents=path.join(bundle,'Contents'),resources=path.join(contents,'Resources');
 await fs.mkdir(path.join(contents,'MacOS'),{recursive:true});await fs.mkdir(resources,{recursive:true});
-run('/usr/bin/xcrun',['swiftc','-parse-as-library','-swift-version','5','-O','-module-cache-path',path.join(cache,'swift-module-cache'),'-target','arm64-apple-macos13.0','-framework','Cocoa','-framework','WebKit','-framework','UserNotifications','-framework','ServiceManagement','-framework','UniformTypeIdentifiers','desktop/NextUp.swift','-o',path.join(contents,'MacOS','NextUp')]);
+run('/usr/bin/xcrun',['swiftc','-parse-as-library','-swift-version','5','-O','-module-cache-path',path.join(cache,'swift-module-cache'),'-target','arm64-apple-macos13.0','-framework','Cocoa','-framework','WebKit','-framework','UserNotifications','-framework','ServiceManagement','-framework','UniformTypeIdentifiers','-framework','CoreSpotlight','desktop/Integrations.swift','desktop/NextUp.swift','-o',path.join(contents,'MacOS','NextUp')]);
 const iconset=path.join(cache,'AppIcon.iconset');await fs.mkdir(iconset,{recursive:true});
 run('/usr/bin/xcrun',['swiftc','-module-cache-path',path.join(cache,'swift-module-cache'),'desktop/Icon.swift','-o',path.join(cache,'make-icon')]);run(path.join(cache,'make-icon'),[iconset]);run('/usr/bin/iconutil',['-c','icns',iconset,'-o',path.join(resources,'AppIcon.icns')]);
 await fs.copyFile(path.join(nodeRoot,'bin','node'),path.join(resources,'node'));await fs.chmod(path.join(resources,'node'),0o755);await fs.copyFile(path.join(nodeRoot,'LICENSE'),path.join(resources,'Node-LICENSE.txt'));
@@ -35,6 +35,19 @@ await fs.cp(path.join(root,'dist-local'),path.join(app,'dist-local'),{recursive:
 const configPath=path.join(resources,'config.json');
 if(distribution)await fs.rm(configPath,{force:true});
 else await fs.writeFile(configPath,JSON.stringify({legacyDatabasePath:path.join(root,'.local-data','next-up.sqlite')}));
-await fs.writeFile(path.join(contents,'Info.plist'),`<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>CFBundleName</key><string>Next Up</string><key>CFBundleDisplayName</key><string>Next Up</string><key>CFBundleIdentifier</key><string>dev.nextup.local</string><key>CFBundleExecutable</key><string>NextUp</string><key>CFBundlePackageType</key><string>APPL</string><key>CFBundleShortVersionString</key><string>${appVersion}</string><key>CFBundleVersion</key><string>9</string><key>CFBundleIconFile</key><string>AppIcon</string><key>LSMinimumSystemVersion</key><string>13.5</string><key>NSHighResolutionCapable</key><true/><key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoads</key><true/><key>NSAllowsLocalNetworking</key><true/></dict><key>NSUserNotificationAlertStyle</key><string>alert</string></dict></plist>`);
-run('/usr/bin/codesign',['--force','--sign','-',path.join(resources,'node')]);run('/usr/bin/codesign',['--force','--deep','--sign','-',bundle]);run('/usr/bin/codesign',['--verify','--deep','--strict',bundle]);
+await fs.writeFile(path.join(contents,'Info.plist'),`<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>CFBundleName</key><string>Next Up</string><key>CFBundleDisplayName</key><string>Next Up</string><key>CFBundleIdentifier</key><string>dev.nextup.local</string><key>CFBundleExecutable</key><string>NextUp</string><key>CFBundlePackageType</key><string>APPL</string><key>CFBundleShortVersionString</key><string>${appVersion}</string><key>CFBundleVersion</key><string>10</string><key>CFBundleIconFile</key><string>AppIcon</string><key>LSMinimumSystemVersion</key><string>13.5</string><key>NSHighResolutionCapable</key><true/><key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoads</key><true/><key>NSAllowsLocalNetworking</key><true/></dict><key>NSUserNotificationAlertStyle</key><string>alert</string></dict></plist>`);
+const identity=process.env.NEXT_UP_SIGN_IDENTITY || '-';
+const profile=process.env.NEXT_UP_NOTARY_PROFILE;
+if(profile&&identity==='-')throw Error('A Developer ID Application identity is required for notarization.');
+const flags=identity==='-'?[]:['--timestamp','--options','runtime'];
+run('/usr/bin/codesign',['--force','--sign',identity,...flags,...(identity==='-'?[]:['--entitlements','desktop/node.entitlements']),path.join(resources,'node')]);
+run('/usr/bin/codesign',['--force','--sign',identity,...flags,bundle]);
+run('/usr/bin/codesign',['--verify','--deep','--strict',bundle]);
+if(profile&&distribution){
+  const archive=path.join(cache,'Next-Up-notarization.zip');
+  run('/usr/bin/ditto',['-c','-k','--keepParent',bundle,archive]);
+  run('/usr/bin/xcrun',['notarytool','submit',archive,'--keychain-profile',profile,'--wait']);
+  run('/usr/bin/xcrun',['stapler','staple',bundle]);
+  run('/usr/bin/xcrun',['stapler','validate',bundle]);
+}
 console.log(`Built self-contained Mac app: ${bundle}`);

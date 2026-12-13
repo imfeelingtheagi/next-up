@@ -87,7 +87,7 @@ export async function startServer({port=4317,store,databasePath=defaultDatabaseP
         if (!['', 'all', 'US', 'IN'].includes(region)) return send({error:'Invalid premiere region.'}, 400);
         const media = url.searchParams.get('media') ?? 'all';
         if (!['all', 'tv', 'movie'].includes(media)) return send({error:'Invalid format.'}, 400);
-        return send(data.getRecommendations(focusId, url.searchParams.get('retry') === '1', region, media));
+        return send(data.getRecommendations(focusId, url.searchParams.get('retry') === '1', region, media,url.searchParams.get('mood')||''));
       }
       if (url.pathname === '/api/recommendations/feedback' && request.method === 'POST') {
         const input = await bodyJSON(request);

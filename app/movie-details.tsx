@@ -18,10 +18,10 @@ export function MovieDetails({ movie, today, busy, onSave }: {
       {date ? <CalendarDays size={24} /> : <Clock3 size={24} />}
       <div>
         <span>INDIA · {movieLabel(movie).toUpperCase()}</span>
-        <h3>{date ? dateLabel(date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : 'OTT date unknown'}</h3>
+        <h3>{date ? dateLabel(date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : movie.streaming?.length?'Streaming now':'OTT date unknown'}</h3>
         <p>{date ? [movie.platform, date >= today ? relativeDate(date, today) : 'Released'].join(' · ')
-          : 'We’ll check the India streaming calendar for this film.'}</p>
-        {movie.access === 'rental' && <p>Rental costs extra. A subscription date hasn’t been listed.</p>}
+          : movie.streaming?.length?movie.streaming.join(', '):'We’ll check the India streaming calendar for this film.'}</p>
+        {movie.access === 'rental' && !movie.dates?.subscription && !movie.streaming?.length && <p>Rental costs extra. A subscription date hasn’t been listed.</p>}
       </div>
     </section>
     <div className="watch-choice">

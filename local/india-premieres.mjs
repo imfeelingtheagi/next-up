@@ -1,3 +1,4 @@
+import {parseFriday,mergeFilms,offersFor} from './film-sources.mjs'
 import { createHash } from 'node:crypto';
 import { movieListings, parseMovieSearch, searchMovieCatalog } from './movies.mjs';
 import { releaseToday } from './features.mjs';
@@ -111,6 +112,23 @@ function ottDetails(html) {
     }
     for (const child of Object.values(value)) visit(child);
   }
+  // Next can concatenate a length-prefixed text chunk with the props that
+  // follow it. Extract the provider block even when its line isn't pure JSON.
+  for (const start of serialized.matchAll(/"platforms":\s*(?=\[)/g)) {
+    const offset=start.index+start[0].length
+    let depth=0, quoted=false
+    for(let i=offset;i<Math.min(serialized.length,offset+200000);i++){
+      const c=serialized[i]
+      if(quoted&&c==='\\'){i++;continue}
+      if(c==='"')quoted=!quoted
+      if(quoted)continue
+      if(c==='[')depth++
+      if(c===']'&&--depth===0){
+        try{visit(JSON.parse(serialized.slice(offset,i+1)))}catch{}
+        break
+      }
+    }
+  }
   for (const line of serialized.split('\n')) {
     const separator = line.indexOf(':');
     if (separator < 0 || !'[{'.includes(line[separator + 1] ?? ' ') || (!line.includes('"releaseDate"') && !line.includes('"platforms"'))) continue;
@@ -150,7 +168,7 @@ export function parseOttWeek(html, week, { records: details } = ottDetails(html)
         genres: (Array.isArray(item?.genres) ? item.genres : []).filter(genre => typeof genre === 'string').map(genre =>
           genre === 'Sci-Fi & Fantasy' ? 'Science-Fiction' : genre === 'Action & Adventure' ? 'Action' : genre),
       });
-      if (show) rows.push(show);
+      if (show) rows.push({...show,cast:item?.topCast?.filter(x=>typeof x==='string'),directors:item?.directors?.filter(x=>typeof x==='string'),runtimeMinutes:item?.runtimeMinutes});
     }
   }
   if (!recognized && !details.size && !/\b0 new releases\b/.test(html) && !html.includes('No new releases')) {
@@ -251,7 +269,7 @@ function mergeAnnouncements(rows) {
       official ? row : previous;
     const other = winner === row ? previous : row;
     united.set(key, {
-      ...winner, poster: winner.poster || other.poster, summary: winner.summary || other.summary,
+      ...winner, cast:winner.cast??other.cast,directors:winner.directors??other.directors,poster: winner.poster || other.poster, summary: winner.summary || other.summary,
       genres: winner.genres.length ? winner.genres : other.genres, language: winner.language || other.language,
     });
   }
@@ -277,7 +295,7 @@ export function createIndiaPremieres({ now, getSetting, setSetting, signal, load
         return { rows: parseOttWeek(html, week, details), movies: parseMovieWeek(html, week, details) };
       }, maxAge: week <= offsetDate(monday, -7) ? 7 * DAY : DAY,
     }));
-    return [...weeks, { key: 'jio', url: JIO, read: parseJioStar, maxAge: DAY },
+    return [...weeks,{key:'friday',url:'https://ottfriday.com/',read:html=>({rows:[],movies:parseFriday(html,today,plain)}),maxAge:DAY}, { key: 'jio', url: JIO, read: parseJioStar, maxAge: DAY },
       { key: 'prime', url: PRIME, read: parsePrimeRoundup, maxAge: DAY },
       { key: 'netflix', url: NETFLIX, read: parseNetflixAnnouncement, maxAge: 7 * DAY }];
   }
@@ -342,7 +360,7 @@ export function createIndiaPremieres({ now, getSetting, setSetting, signal, load
         } else byId.set(movie.id, movie);
       }
     }
-    movieCache = [...byId.values()];
+    movieCache = mergeFilms([...byId.values()]);
     return movieCache;
   }
 
@@ -359,6 +377,10 @@ export function createIndiaPremieres({ now, getSetting, setSetting, signal, load
         searches.set(query, {time:now().getTime(), rows:online});
       } catch { offline = true; }
     }
+    if(!online.length&&loadPage===publicPage&&!prior){
+      const match=await offersFor(query,null,loadPage,signal,platformLabel).catch(()=>null)
+      if(match){online=[match];searches.set(query,{time:now().getTime(),rows:online})}
+    }
     const results = searchMovieCatalog(query, online, movies(), cached);
     return { results, offline, syncing: Boolean(task) };
   }
@@ -370,5 +392,5 @@ export function createIndiaPremieres({ now, getSetting, setSetting, signal, load
         (!snapshot[key]?.movies || clock.getTime() - snapshot[key].checkedAt >= maxAge));
   }
 
-  return { get, rows, movies, searchMovies, refresh, movieRefreshDue, syncing: () => Boolean(task) };
+  return { offers:film=>offersFor(film.name,film.year,loadPage,signal,platformLabel),get, rows, movies, searchMovies, refresh, movieRefreshDue, syncing: () => Boolean(task) };
 }

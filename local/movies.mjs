@@ -21,7 +21,7 @@ const announcements = [
     poster: poster('1K2cYaK42vcQkg1iITxF6xcbJrs.jpg'),
   }, {
     ...movie(656908, 'Ramayana: Part One', 2026, 'https://www.jiostar.com/news/jiohotstar-and-prime-focus-studios-come-together-to-bring-indias-generational-cinematic-phenomenon-namit-malhotras-ramayana-to-every-indian-home-on-17th-december/'),
-    source: 'JioStar', premiereDate: '2026-12-17', platform: 'JioHotstar', access: 'rental',
+    source: 'JioStar', dates:{theater:'2026-11-05', rental:'2026-12-17'}, premiereDate: '2026-12-17', platform: 'JioHotstar', access: 'rental',
     language: 'Hindi', genres: ['Action', 'Adventure', 'Fantasy', 'Drama'],
     cast: ['Ranbir Kapoor', 'Yash', 'Sai Pallavi'], directors: ['Nitesh Tiwari'],
     summary: 'The first chapter of Nitesh Tiwari’s adaptation follows Rama and Sita into exile.',
@@ -47,7 +47,7 @@ export function movieListings(records, providers, week, lastDay, languages, plai
       premiereDate: item.releaseDate, poster: artwork(item.posterUrl), backdrop: artwork(item.backdropUrl),
       language: languages[item.originalLanguage], genres: strings(item.genres).map(g => g === 'Science Fiction' ? 'Science-Fiction' : g),
       summary: plain(item.overview || '').slice(0, 1200), rating: item.imdbRating || undefined,
-      cast: strings(item.topCast), directors: strings(item.directors),
+      runtimeMinutes:item.runtimeMinutes||undefined,rtScore:item.rtScore||undefined,cast: strings(item.topCast), directors: strings(item.directors),
     };
     const local = announcements.find(a => a.id === row.id);
     // Correct a one-day timezone discrepancy only. Later schedules can still supersede this window.

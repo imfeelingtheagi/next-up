@@ -24,7 +24,10 @@ function releaseMarkets(pick: Recommendation) {
   return markets.map(market => market.label + ' (' + market.platforms + ')');
 }
 
+import {matchesMood,onServices} from '../local/guide.mjs'
+import type {Guide} from './lib/types'
 interface Props {
+  guide:Guide;
   shows: Show[];
   focusId: number | null;
   onFocus: (id: number | null) => void;
@@ -35,8 +38,9 @@ interface Props {
   Poster: ComponentType<{ show: { name: string; poster: string | null } }>;
 }
 
-export function Recommendations({ shows, focusId, onFocus, onAdd, onSaveLater, saved, addingId, Poster }: Props) {
+export function Recommendations({ guide,shows, focusId, onFocus, onAdd, onSaveLater, saved, addingId, Poster }: Props) {
   const [view, setView] = useState<'premieres' | 'similar'>(focusId ? 'similar' : 'premieres');
+  const [mood,setMood]=useState('')
   const [media, setMedia] = useState('all');
   const [region, setRegion] = useState<ReleaseRegion | 'all'>('all');
   const premiereView = view === 'premieres';
@@ -62,7 +66,7 @@ export function Recommendations({ shows, focusId, onFocus, onAdd, onSaveLater, s
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     const query = new URLSearchParams();
-    query.set('media', media);
+    query.set('media', media);query.set('mood',mood)
     if (focusedId) query.set('show', String(focusedId));
     if (premiereView) query.set('region', region);
     if (retry) query.set('retry', '1');
@@ -89,7 +93,7 @@ export function Recommendations({ shows, focusId, onFocus, onAdd, onSaveLater, s
 
     load();
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [focusedId, followedIds, savedIds, refresh, retry, premiereView, region, media]);
+  }, [focusedId, followedIds, savedIds, refresh, retry, premiereView, region, media,mood,guide.onlyMine,guide.services.join(',')]);
 
   async function saveFeedback(id: number, name: string, rating: 'more' | 'hide' | null) {
     setSaving(id);
@@ -124,6 +128,7 @@ export function Recommendations({ shows, focusId, onFocus, onAdd, onSaveLater, s
   const languages = [...new Set(allReleases.filter(pick => !platform || platformsFor(pick).includes(platform))
     .flatMap(pick => pick.language ? [pick.language] : []))].sort();
   const matchesFilters = (pick: Recommendation) => {
+    if((guide.onlyMine&&!onServices(pick,guide.services))||!matchesMood(pick,mood))return false
     if (!premiereView && !filmView) return true;
     if (platform && !platformsFor(pick).includes(platform)) return false;
     if (language === 'Indian languages') return indianLanguages.has(pick.language ?? '');
@@ -169,10 +174,10 @@ export function Recommendations({ shows, focusId, onFocus, onAdd, onSaveLater, s
           if (await onAdd(pick.id, pick.name)) setRefresh(value => value + 1);
         }}>{addingId === pick.id ? <LoaderCircle className="spin" size={15} /> : <Plus size={15} />} Add</button>}
         {savedForLater.has(pick.id) && !followed.has(pick.id) ? <span className="recommendation-tracked">Saved for Later</span> :
-          !followed.has(pick.id) && <button className="small-button" disabled={addingId !== null} aria-label={`Save ${pick.name} for later`}
+          !followed.has(pick.id) && <button className="small-button" disabled={addingId !== null} aria-label={`Save for later · ${pick.name}`}
             onClick={() => onSaveLater(pick.id, pick.name)}><Bookmark size={14} /> Save for Later</button>}
         <button className="small-button" disabled={saving !== null} aria-pressed={Boolean(pick.preferred || result?.preferredIds?.includes(pick.id))}
-          aria-label={`More like ${pick.name}`} onClick={() => saveFeedback(pick.id, pick.name, (pick.preferred || result?.preferredIds?.includes(pick.id)) ? null : 'more')}>
+          aria-label={`More like this · ${pick.name}`} onClick={() => saveFeedback(pick.id, pick.name, (pick.preferred || result?.preferredIds?.includes(pick.id)) ? null : 'more')}>
           <ThumbsUp size={14} /> More like this
         </button>
         <button className="small-button" disabled={saving !== null} aria-label={`Not interested in ${pick.name}`}
@@ -182,6 +187,7 @@ export function Recommendations({ shows, focusId, onFocus, onAdd, onSaveLater, s
   }
 
   return <section className="recommendations" aria-label="Recommendations">
+    <div className="lineup moods" role="group" aria-label="What are you in the mood for?">{Object.entries({'':'All moods',funny:'Funny',thriller:'Thriller','sci-fi':'Sci-fi',bollywood:'Light Bollywood',short:'Under 2 hours',binge:'Complete series',acclaimed:'Highly rated'}).map(([key,name])=><button className="chip" aria-pressed={mood===key} key={key} onClick={()=>{setMood(key);resetLimits();if(key==='binge')setView('similar')}}>{name}</button>)}</div>
     <div className="recommendation-views" role="group" aria-label="Recommendation view">
       <button type="button" aria-pressed={premiereView} onClick={() => {
         if (!premiereView) { resetLimits(); setResult(null); setRetry(0); setView('premieres'); }

@@ -16,6 +16,7 @@ export const episodeCode = (e: Episode) => e.movie ? 'Movie' : e.premiereOnly ? 
 export function showState(show: Show, today: string) {
   if (show.mediaType === 'movie') {
     if (show.watch?.watched.includes('movie')) return { label: 'Watched', kind: 'watched' };
+    if (show.dates?.subscription ? show.dates.subscription<=showToday(show,today):show.streaming?.length) return {label:'Streaming now',kind:'live'};
     if (!show.premiereDate) return { label: 'OTT date TBA', kind: 'waiting' };
     if (show.premiereDate > showToday(show, today)) return { label: 'Coming soon', kind: 'soon' };
     return { label: show.access === 'rental' ? 'Rental released' : 'On OTT', kind: 'live' };

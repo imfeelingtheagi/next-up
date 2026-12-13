@@ -18,6 +18,14 @@ try {
   execFileSync('/usr/bin/hdiutil', ['create', '-volname', 'Next Up', '-srcfolder', volume, '-format', 'UDZO', image], {
     stdio: 'inherit',
   });
+  const identity=process.env.NEXT_UP_SIGN_IDENTITY;
+  const profile=process.env.NEXT_UP_NOTARY_PROFILE;
+  if(identity && identity!=='-') execFileSync('/usr/bin/codesign',['--force','--timestamp','--sign',identity,image]);
+  if(profile){
+    execFileSync('/usr/bin/xcrun',['notarytool','submit',image,'--keychain-profile',profile,'--wait'],{stdio:'inherit'});
+    execFileSync('/usr/bin/xcrun',['stapler','staple',image]);
+    execFileSync('/usr/bin/xcrun',['stapler','validate',image]);
+  }
   execFileSync('/usr/bin/hdiutil', ['verify', image], { stdio: 'inherit' });
   const digest = createHash('sha256').update(await readFile(image)).digest('hex');
   await writeFile(checksum, digest + '  ' + filename + '\n');

@@ -27,6 +27,7 @@ const themes = [
   ['Workplace comedy', /\b(workplace comedy|office politics|co.workers?|workplace sitcom)\b/i],
 ];
 
+import {matchesMood, followedPerson, onServices} from './guide.mjs'
 export function cleanSummary(summary = '') {
   return String(summary ?? '').replace(/<[^>]*>/g, ' ')
     .replace(/&(?:amp|quot|apos|nbsp|#39|#160);/g, entity => ({
@@ -108,12 +109,12 @@ function match(anchor, candidate) {
   return { score: similarity + rating * 0.003 + formatBonus, reason };
 }
 
-export function rankRecommendations(index, followed, feedback, { focusId = null, limit = 12, savedIds = [], candidateIds = null, matchLanguage = true, media = 'all' } = {}) {
+export function rankRecommendations(index, followed, feedback, { focusId = null, limit = 12, savedIds = [], candidateIds = null, matchLanguage = true, media = 'all', filters={} } = {}) {
   const ratingFor = id => feedback[id]?.rating;
   const followedIds = new Set(followed.map(show => show.id));
   const excludedIds = new Set([...followedIds, ...savedIds]);
   const anchors = followed
-    .filter(show => !focusId || show.id === focusId)
+    .filter(show => focusId?show.id===focusId:show.choice?.rating!=='disliked'&&show.choice?.status!=='dropped')
     .map(show => ({
       ...describe({ ...index.byId.get(show.id), ...show }),
       kind: 'followed',
@@ -132,7 +133,7 @@ export function rankRecommendations(index, followed, feedback, { focusId = null,
   }
 
   const candidatesInScope = index.documents.filter(document =>
-    (!candidateIds || candidateIds.has(document.id)) && (media === 'all' || (document.mediaType ?? 'tv') === media));
+    matchesMood(document,filters.mood) && (!filters.services?.length || onServices(document,filters.services)) && (!candidateIds || candidateIds.has(document.id)) && (media === 'all' || (document.mediaType ?? 'tv') === media));
   const lanes = [];
   for (const anchor of anchors) {
     anchor.vector = index.vectorFor(anchor);
@@ -143,7 +144,9 @@ export function rankRecommendations(index, followed, feedback, { focusId = null,
       const movieMatch = anchor.mediaType === 'movie' || candidate.mediaType === 'movie';
       if (!movieMatch && matchLanguage && anchor.language && candidate.language && anchor.language !== candidate.language) continue;
       if (!movieMatch && anchor.type === 'Scripted' && candidate.type && candidate.type !== 'Scripted') continue;
+      const person=followedPerson(candidate,filters.people);
       const result = match(anchor, candidate);
+      if(result&&person){result.score+=0.35;result.reason='Featuring '+person+' · '+result.reason}
       if (result) {
         const lane = candidate.mediaType === 'movie' ? movies : shows;
         lane.push({ candidate, ...result });
@@ -164,7 +167,7 @@ export function rankRecommendations(index, followed, feedback, { focusId = null,
       return lane.cursor < lane.candidates.length;
     });
     if (!available.length) break;
-    const priority = lane => lane.candidates[lane.cursor].score * (lane.anchor.preferred ? 1.6 : 1)
+    const priority = lane => lane.candidates[lane.cursor].score * (lane.anchor.choice?.rating==='loved'?2:lane.anchor.choice?.rating==='liked'?1.4:lane.anchor.preferred ? 1.6 : 1)
       / (1 + lane.picked * 0.8);
     available.sort((a, b) => priority(b) - priority(a));
     // Keep a large TV catalog from crowding qualifying movies out of the mixed list.
@@ -180,6 +183,7 @@ export function rankRecommendations(index, followed, feedback, { focusId = null,
       id, name, platform, year, poster, genres: [...genres], summary, sourceUrl, region, language,
       premiereDate, source, returning, releaseSeason, availability, releaseSources,
       mediaType: candidate.mediaType, access: candidate.access,
+      runtimeMinutes:candidate.runtimeMinutes,rating:candidate.rating,rtScore:candidate.rtScore,status:candidate.status,cast:candidate.cast,directors:candidate.directors,creators:candidate.creators,
       reason, anchorName: lane.anchor.name, anchorKind: lane.anchor.kind,
       preferred: ratingFor(id) === 'more',
     });
