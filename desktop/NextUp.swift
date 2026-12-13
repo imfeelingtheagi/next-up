@@ -21,7 +21,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate,WKNavigationDelegate,WKUI
   menu.addItem(.separator());menu.addItem(withTitle:"Hide Next Up",action:#selector(NSApplication.hide(_:)),keyEquivalent:"h");menu.addItem(withTitle:"Quit Next Up",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
   let edit=NSMenuItem(title:"Edit",action:nil,keyEquivalent:"");let edits=NSMenu(title:"Edit");edit.submenu=edits
   for (name,selector,key) in [("Undo","undo:","z"),("Cut","cut:","x"),("Copy","copy:","c"),("Paste","paste:","v"),("Select All","selectAll:","a")]{edits.addItem(withTitle:name,action:Selector(selector),keyEquivalent:key)};main.addItem(edit);NSApp.mainMenu=main
-  statusItem=NSStatusBar.system.statusItem(withLength:NSStatusItem.squareLength);statusItem.button?.image=NSImage(systemSymbolName:"play.tv",accessibilityDescription:"Next Up");statusItem.button?.toolTip="Next Up — your local TV guide"
+  statusItem=NSStatusBar.system.statusItem(withLength:NSStatusItem.squareLength);statusItem.button?.image=NSImage(systemSymbolName:"play.tv",accessibilityDescription:"Next Up");statusItem.button?.toolTip="Next Up — your TV and movie guide"
   let statusMenu=NSMenu();statusMenu.addItem(withTitle:"Open Next Up",action:#selector(showWindow),keyEquivalent:"").target=self;statusMenu.addItem(withTitle:"What changed",action:#selector(showActivity),keyEquivalent:"").target=self;statusMenu.addItem(withTitle:"Settings…",action:#selector(showSettings),keyEquivalent:"").target=self;statusMenu.addItem(.separator());statusMenu.addItem(withTitle:"Quit Next Up",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q");statusItem.menu=statusMenu
  }
  func makeWindow(){

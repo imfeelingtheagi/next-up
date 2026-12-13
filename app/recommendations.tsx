@@ -3,10 +3,12 @@
 import { useEffect, useState, type ComponentType } from 'react';
 import { Bookmark, CalendarDays, ExternalLink, LoaderCircle, Plus, RotateCcw, Sparkles, ThumbsDown, ThumbsUp } from 'lucide-react';
 import { api } from './desktop-features';
+import { movieLabel } from '../local/media.mjs';
 import { dateLabel } from './lib/dates';
 import type { Recommendation, RecommendationResponse, ReleaseRegion, Show } from './lib/types';
 
 const PAGE_SIZE = 10;
+const indianLanguages = new Set(['Assamese','Bengali','Bhojpuri','Gujarati','Hindi','Kannada','Malayalam','Marathi','Odia','Punjabi','Tamil','Telugu','Urdu']);
 
 const platformsFor = (pick: Recommendation) => pick.availability?.map(entry => entry.platform) ?? [pick.platform];
 
@@ -35,6 +37,7 @@ interface Props {
 
 export function Recommendations({ shows, focusId, onFocus, onAdd, onSaveLater, saved, addingId, Poster }: Props) {
   const [view, setView] = useState<'premieres' | 'similar'>(focusId ? 'similar' : 'premieres');
+  const [media, setMedia] = useState('all');
   const [region, setRegion] = useState<ReleaseRegion | 'all'>('all');
   const premiereView = view === 'premieres';
   const [browse, setBrowse] = useState(true);
@@ -59,6 +62,7 @@ export function Recommendations({ shows, focusId, onFocus, onAdd, onSaveLater, s
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     const query = new URLSearchParams();
+    query.set('media', media);
     if (focusedId) query.set('show', String(focusedId));
     if (premiereView) query.set('region', region);
     if (retry) query.set('retry', '1');
@@ -85,7 +89,7 @@ export function Recommendations({ shows, focusId, onFocus, onAdd, onSaveLater, s
 
     load();
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [focusedId, followedIds, savedIds, refresh, retry, premiereView, region]);
+  }, [focusedId, followedIds, savedIds, refresh, retry, premiereView, region, media]);
 
   async function saveFeedback(id: number, name: string, rating: 'more' | 'hide' | null) {
     setSaving(id);
@@ -102,7 +106,7 @@ export function Recommendations({ shows, focusId, onFocus, onAdd, onSaveLater, s
         } : current);
       }
       setFeedbackMessage(rating === 'hide' ? `Hidden: ${name}` :
-        rating === 'more' ? `For You will favor shows like ${name}.` : `Feedback cleared for ${name}.`);
+        rating === 'more' ? `For You will favor titles like ${name}.` : `Feedback cleared for ${name}.`);
       setRefresh(value => value + 1);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not save feedback.');
@@ -114,12 +118,17 @@ export function Recommendations({ shows, focusId, onFocus, onAdd, onSaveLater, s
   const followed = new Set(shows.map(show => show.id));
   const savedForLater = new Set(saved.map(show => show.id));
   const tracked = (id: number) => followed.has(id) || savedForLater.has(id);
-  const allReleases = [...(result?.browse ?? []), ...(result?.browseRecent ?? [])];
+  const filmView = media === 'movie';
+  const allReleases = premiereView ? [...(result?.browse ?? []), ...(result?.browseRecent ?? [])] : result?.picks ?? [];
   const services = [...new Set(allReleases.flatMap(platformsFor))].sort();
   const languages = [...new Set(allReleases.filter(pick => !platform || platformsFor(pick).includes(platform))
     .flatMap(pick => pick.language ? [pick.language] : []))].sort();
-  const matchesFilters = (pick: Recommendation) => !premiereView ||
-    ((!platform || platformsFor(pick).includes(platform)) && (!language || pick.language === language));
+  const matchesFilters = (pick: Recommendation) => {
+    if (!premiereView && !filmView) return true;
+    if (platform && !platformsFor(pick).includes(platform)) return false;
+    if (language === 'Indian languages') return indianLanguages.has(pick.language ?? '');
+    return !language || pick.language === language;
+  };
   const browsing = premiereView && (browse || !shows.length);
   const picks = (browsing ? result?.browse ?? [] : (result?.picks ?? []).filter(pick => !tracked(pick.id))).filter(matchesFilters);
   const recent = (browsing ? result?.browseRecent ?? [] : (result?.recent ?? []).filter(pick => !tracked(pick.id))).filter(matchesFilters);
@@ -141,12 +150,12 @@ export function Recommendations({ shows, focusId, onFocus, onAdd, onSaveLater, s
         <h2>{pick.name}</h2>
         {pick.premiereDate && <p className="recommendation-date"><CalendarDays size={14} />
           {pick.returning ? (pick.releaseSeason ? 'Season ' + pick.releaseSeason + ' · ' : 'New season · ') : ''}
-          {released ? 'Premiered' : 'Premieres'} <time dateTime={pick.premiereDate}>
+          {pick.mediaType === 'movie' ? movieLabel(pick) : released ? 'Premiered' : 'Premieres'} <time dateTime={pick.premiereDate}>
             {dateLabel(pick.premiereDate, { month: 'short', day: 'numeric', year: 'numeric' })}
           </time>
         </p>}
         <p className="recommendation-meta">
-          {[...releaseMarkets(pick), pick.language, ...pick.genres.slice(0, 2)].filter(Boolean).join(' · ')}
+          {[pick.mediaType === 'movie' ? 'Movie' : 'Series', ...releaseMarkets(pick), pick.language, ...pick.genres.slice(0, 2)].filter(Boolean).join(' · ')}
         </p>
         {pick.summary && <p className="recommendation-summary">{pick.summary}</p>}
         <div className="recommendation-sources">
@@ -155,7 +164,7 @@ export function Recommendations({ shows, focusId, onFocus, onAdd, onSaveLater, s
         </div>
       </div>
       <div className="recommendation-actions">
-        {followed.has(pick.id) ? <span className="recommendation-tracked">In My Shows</span> :
+        {followed.has(pick.id) ? <span className="recommendation-tracked">In library</span> :
         <button className="small-button recommendation-add" disabled={addingId !== null} aria-label={`Add ${pick.name}`} onClick={async () => {
           if (await onAdd(pick.id, pick.name)) setRefresh(value => value + 1);
         }}>{addingId === pick.id ? <LoaderCircle className="spin" size={15} /> : <Plus size={15} />} Add</button>}
@@ -172,21 +181,35 @@ export function Recommendations({ shows, focusId, onFocus, onAdd, onSaveLater, s
     </article>;
   }
 
-  return <section className="recommendations" aria-label="Show recommendations">
+  return <section className="recommendations" aria-label="Recommendations">
     <div className="recommendation-views" role="group" aria-label="Recommendation view">
       <button type="button" aria-pressed={premiereView} onClick={() => {
-        if (!premiereView) { setResult(null); setRetry(0); setView('premieres'); }
+        if (!premiereView) { resetLimits(); setResult(null); setRetry(0); setView('premieres'); }
       }}><CalendarDays size={15} /> New premieres</button>
       <button type="button" aria-pressed={!premiereView} onClick={() => {
-        if (premiereView) { setResult(null); setRetry(0); setView('similar'); }
-      }}><Sparkles size={15} /> Similar shows</button>
+        if (premiereView) { resetLimits(); setResult(null); setRetry(0); setView('similar'); }
+      }}><Sparkles size={15} /> Similar titles</button>
     </div>
     {premiereView && shows.length > 0 && <div className="recommendation-sort" role="group" aria-label="Release selection">
       <button type="button" aria-pressed={browse} onClick={() => { setBrowse(true); resetLimits(); }}>All releases</button>
       <button type="button" aria-pressed={!browse} onClick={() => { setBrowse(false); resetLimits(); }}>Top matches</button>
     </div>}
     <div className="recommendation-toolbar">
-      {premiereView && <label>Region <select aria-label="Premiere region" value={region} onChange={event => {
+      <label>Format <select aria-label="Recommendation format" value={media} onChange={event => {
+        setResult(null);
+        setMedia(event.target.value);
+        if (event.target.value === 'movie') setRegion('IN');
+        else if (filmView) setRegion('all');
+        setRetry(0);
+        setPlatform('');
+        setLanguage('');
+        resetLimits();
+      }}>
+        <option value="all">Shows &amp; movies</option>
+        <option value="tv">TV shows</option>
+        <option value="movie">Movies · India OTT</option>
+      </select></label>
+      {premiereView && media !== 'movie' && <label>Region <select aria-label="Premiere region" value={region} onChange={event => {
         setResult(null);
         setRetry(0);
         setRegion(event.target.value as ReleaseRegion | 'all');
@@ -198,19 +221,22 @@ export function Recommendations({ shows, focusId, onFocus, onAdd, onSaveLater, s
         <option value="US">U.S. / global</option>
         <option value="IN">India</option>
       </select></label>}
-      {premiereView && <label>Platform <select aria-label="Release platform" value={platform} onChange={event => {
+      {(premiereView || filmView) && <label>Platform <select aria-label="Release platform" value={platform} onChange={event => {
         setPlatform(event.target.value);
         setLanguage('');
         resetLimits();
       }}>
         <option value="">All platforms</option>
+        {platform && !services.includes(platform) && <option>{platform}</option>}
         {services.map(service => <option key={service}>{service}</option>)}
       </select></label>}
-      {premiereView && region !== 'US' && <label>Language <select aria-label="Release language" value={language} onChange={event => {
+      {(filmView || (premiereView && region !== 'US')) && <label>Language <select aria-label="Release language" value={language} onChange={event => {
         setLanguage(event.target.value);
         resetLimits();
       }}>
         <option value="">All languages</option>
+        <option>Indian languages</option>
+        {language && language !== 'Indian languages' && !languages.includes(language) && <option>{language}</option>}
         {languages.map(value => <option key={value}>{value}</option>)}
       </select></label>}
       {(!premiereView || !browsing) && <label>Based on <select aria-label="Base recommendations on" value={focusedId ?? ''}
@@ -221,20 +247,20 @@ export function Recommendations({ shows, focusId, onFocus, onAdd, onSaveLater, s
           resetLimits();
           onFocus(event.target.value ? Number(event.target.value) : null);
         }}>
-        <option value="">All followed shows</option>
+        <option value="">All followed titles</option>
         {[...shows].sort((a, b) => a.name.localeCompare(b.name)).map(show =>
           <option key={show.id} value={show.id}>{show.name}</option>)}
       </select></label>}
-      {syncing && <span className="recommendation-sync"><LoaderCircle size={14} className="spin" /> {premiereView ? 'Checking release sources' : 'Updating TVmaze catalog'}</span>}
+      {syncing && <span className="recommendation-sync"><LoaderCircle size={14} className="spin" /> {premiereView ? 'Checking release sources' : 'Updating catalog'}</span>}
       {Boolean(result?.hidden.length) && <button className="text-link" aria-expanded={showHidden}
-        onClick={() => setShowHidden(value => !value)}>Hidden shows ({result?.hidden.length})</button>}
+        onClick={() => setShowHidden(value => !value)}>Hidden titles ({result?.hidden.length})</button>}
     </div>
     {feedbackMessage && <p className="recommendation-feedback" role="status">{feedbackMessage}</p>}
     {(error || catalogError) && <div className="notice" role="alert">
       <span>{error || catalogError}</span><button onClick={() => setRetry(value => value + 1)}>Retry</button>
     </div>}
     {showHidden && Boolean(result?.hidden.length) && <div className="recommendation-hidden">
-      <h2>Hidden shows</h2>
+      <h2>Hidden titles</h2>
       {result?.hidden.map(show => <div key={show.id}><span>{show.name}</span>
         <button className="text-link" disabled={saving !== null} onClick={() => saveFeedback(show.id, show.name, null)}>
           <RotateCcw size={13} /> Show again
@@ -244,7 +270,7 @@ export function Recommendations({ shows, focusId, onFocus, onAdd, onSaveLater, s
       <section className="recommendation-section" aria-label="Coming soon">
         <h2>Coming soon {picks.length > 0 && <span>{picks.length} releases</span>}</h2>
         {picks.length ? <div className="recommendation-list">{picks.slice(0, upcomingLimit).map(pick => card(pick))}</div> :
-          <p className="recommendation-note">{syncing || (!result && !error) ? 'Checking for new series and seasons…' :
+          <p className="recommendation-note">{syncing || (!result && !error) ? 'Checking for releases…' :
             catalogError || error ? 'No upcoming matches in the saved dates.' :
             browsing ? 'No dated releases for these filters yet.' : 'No matching releases with a date yet.'}</p>}
         {picks.length > upcomingLimit && <button className="small-button recommendation-more" onClick={() => setUpcomingLimit(limit => limit + PAGE_SIZE)}>
@@ -259,14 +285,19 @@ export function Recommendations({ shows, focusId, onFocus, onAdd, onSaveLater, s
         </button>}
       </section>}
       {region !== 'US' && <p className="recommendation-credit">India dates include <a href="https://ottweek.com/" target="_blank" rel="noreferrer">OTTweek</a> and provider announcements. Additional posters from <a href="https://www.themoviedb.org/" target="_blank" rel="noreferrer">TMDB</a>.</p>}
-    </> : !shows.length ? <div className="feature-empty"><Sparkles size={30} /><h2>Follow a show to get recommendations</h2>
-      <p>After you follow a show, Next Up can suggest others with a similar premise.</p></div> : picks.length ? <div className="recommendation-list">{picks.map(pick => card(pick))}</div> :
+    </> : !shows.length ? <div className="feature-empty"><Sparkles size={30} /><h2>Follow a show or movie to get recommendations</h2>
+      <p>Next Up uses your library to find titles with a similar premise.</p></div> : picks.length ? <>
+      <div className="recommendation-list">{picks.slice(0, filmView ? upcomingLimit : picks.length).map(pick => card(pick))}</div>
+      {filmView && picks.length > upcomingLimit && <button className="small-button recommendation-more"
+        onClick={() => setUpcomingLimit(value => value + PAGE_SIZE)}>Show more movies</button>}
+    </> :
       <div className="feature-empty">
         {syncing || (!result && !error) ? <LoaderCircle className="spin" size={27} /> : <Sparkles size={27} />}
         <h2>{syncing || (!result && !error) ? 'Finding recommendations' : 'No matches yet'}</h2>
         <p>{syncing ? 'Picks will appear as the catalog downloads.' :
-          activeFocus ? `Try all followed shows to find more matches beyond ${activeFocus.name}.` :
-          'Follow a few different shows to give Next Up more to match against.'}</p>
+          filmView && (platform || language) ? 'Try another platform or language.' :
+          activeFocus ? `Try all followed titles to find more matches beyond ${activeFocus.name}.` :
+          'Follow a few different titles to give Next Up more to match against.'}</p>
       </div>}
   </section>;
 }

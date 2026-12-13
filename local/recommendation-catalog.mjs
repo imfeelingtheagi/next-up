@@ -37,7 +37,7 @@ function catalogShow(show, premiereDate) {
   };
 }
 
-export function createRecommendationCatalog({ db, tv, now, getSetting, setSetting, indiaFetch, pagePause = PAGE_PAUSE }) {
+export function createRecommendationCatalog({ db, tv, now, getSetting, setSetting, indiaFetch, onMoviesUpdated, pagePause = PAGE_PAUSE }) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS recommendation_catalog (
       show_id INTEGER PRIMARY KEY,
@@ -53,10 +53,11 @@ export function createRecommendationCatalog({ db, tv, now, getSetting, setSettin
   const countShows = db.prepare('SELECT COUNT(*) AS n FROM recommendation_catalog');
   const controller = new AbortController();
   const schedule = createPremiereSchedule({ tv, now, getSetting, setSetting, signal: controller.signal, toShow: catalogShow });
-  const india = createIndiaPremieres({ now, getSetting, setSetting, signal: controller.signal, loadPage: indiaFetch });
+  const india = createIndiaPremieres({ now, getSetting, setSetting, signal: controller.signal, loadPage: indiaFetch, onMoviesUpdated });
   let syncTask;
   let syncError = null;
   let index;
+  let indexedMovies;
   const rankedCache = new Map();
 
   function savePage(page, shows, state) {
@@ -133,30 +134,56 @@ export function createRecommendationCatalog({ db, tv, now, getSetting, setSettin
     }).finally(() => { syncTask = null; });
   }
 
-  function recommendations(followed, feedback, focusId, retry = false, savedIds = []) {
+  function recommendations(followed, feedback, focusId, retry = false, savedIds = [], media = 'all') {
+    const indiaState = followed.length ? india.get(retry) : {};
+    const films = india.movies();
+    if (media === 'movie') {
+      // Keep movie-only filtering responsive even before the full TV index downloads.
+      const candidates = new Set(films.map(film => film.id));
+      const known = knownPremieres();
+      const liked = Object.entries(feedback).flatMap(([key, value]) => {
+        if (value.rating !== 'more' || candidates.has(Number(key))) return [];
+        const title = knownShow(Number(key), known);
+        return title ? [title] : [];
+      });
+      const filmIndex = buildRecommendationIndex([...films, ...liked]);
+      return {
+        picks: rankRecommendations(filmIndex, followed, feedback, {
+          focusId, savedIds, media, candidateIds: candidates, limit: films.length,
+        }),
+        hidden: hiddenShows(feedback, known),
+        catalog: { count: films.length, syncing: Boolean(indiaState.syncing), error: indiaState.error || null },
+      };
+    }
+    if (indexedMovies !== films && (!index || !indiaState.syncing)) {
+      indexedMovies = films;
+      index = undefined;
+      rankedCache.clear();
+    }
     if (followed.length) start(retry);
-    const catalogCount = countShows.get().n;
+    const catalogCount = countShows.get().n + films.length;
     if (!index && catalogCount && followed.length) {
-      index = buildRecommendationIndex(readAll.all().map(row => JSON.parse(row.data)));
+      index = buildRecommendationIndex([...readAll.all().map(row => JSON.parse(row.data)), ...films]);
     }
     let picks = [];
     if (index && followed.length) {
-      const key = JSON.stringify([focusId, followed.map(show => [show.id, show.checkedAt]), feedback, savedIds]);
+      const key = JSON.stringify([media, focusId, followed.map(show => [show.id, show.checkedAt]), feedback, savedIds]);
       if (!rankedCache.has(key)) {
         if (rankedCache.size >= 8) rankedCache.clear();
         const anchors = followed.map(show => ({ ...starterMetadata.get(show.id), ...show }));
-        rankedCache.set(key, rankRecommendations(index, anchors, feedback, { focusId, savedIds }));
+        rankedCache.set(key, rankRecommendations(index, anchors, feedback, { focusId, savedIds, media }));
       }
       picks = rankedCache.get(key);
     }
     return {
       picks, hidden: hiddenShows(feedback, knownPremieres()),
-      catalog: { count: catalogCount, syncing: Boolean(syncTask), error: syncError },
+      catalog: { count: catalogCount, syncing: Boolean(syncTask || indiaState.syncing),
+        error: [syncError, indiaState.error].filter(Boolean).join(' ') || null },
     };
   }
 
   function knownPremieres() {
-    return new Map([...schedule.showsById(), ...india.rows().map(show => [show.id, show])]);
+    return new Map([...schedule.showsById(), ...[...india.rows(), ...india.movies()].map(show => [show.id, show])]);
   }
 
   function knownShow(id, scheduled) {
@@ -171,8 +198,8 @@ export function createRecommendationCatalog({ db, tv, now, getSetting, setSettin
     }).sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  function premieres(followed, feedback, focusId, retry, saved, region) {
-    const scheduleState = schedule.get(retry);
+  function premieres(followed, feedback, focusId, retry, saved, region, media = 'all') {
+    const scheduleState = media === 'movie' ? { shows: new Map(), syncing: false } : schedule.get(retry);
     const indiaState = region === 'US' ? { rows: india.rows(), syncing: false, error: null } : india.get(retry);
     const { shows } = scheduleState;
     const clock = now();
@@ -190,7 +217,7 @@ export function createRecommendationCatalog({ db, tv, now, getSetting, setSettin
       siblings.push(index);
       tvEntries.set(key, siblings);
     }
-    for (const show of indiaState.rows) {
+    for (const show of media === 'movie' ? [] : indiaState.rows) {
       const matches = tvEntries.get(trackKey(show)) ?? [];
       const sameDate = matches.filter(index => entries[index].premiereDate === show.premiereDate);
       const index = matches.length === 1 ? matches[0] : sameDate.length === 1 ? sameDate[0] : undefined;
@@ -205,12 +232,23 @@ export function createRecommendationCatalog({ db, tv, now, getSetting, setSettin
       else entries.push(release);
     }
 
-    const { upcoming, recent } = buildPremiereCards(entries, followed, saved, feedback, region, dates, cutoffs);
+    const { upcoming, recent } = buildPremiereCards(media === 'movie' ? [] : entries, followed, saved, feedback, region, dates, cutoffs);
+    // Movies already have a cross-platform identity, distinct from same-name series.
+    if (media !== 'tv' && region !== 'US') {
+      for (const film of india.movies()) {
+        if (feedback[film.id]?.rating === 'hide') continue;
+        if (film.premiereDate >= dates.IN) upcoming.push(film);
+        else if (film.premiereDate >= cutoffs.IN) recent.push(film);
+      }
+      const byDate = (a, b) => a.premiereDate.localeCompare(b.premiereDate) || a.name.localeCompare(b.name);
+      upcoming.sort(byDate);
+      recent.sort((a,b) => byDate(b,a));
+    }
 
     function rank(candidates, limit) {
       const documents = new Map();
       for (const show of candidates) if (!documents.has(show.id)) documents.set(show.id, show);
-      const known = new Map([...shows, ...indiaState.rows.map(show => [show.id, show])]);
+      const known = knownPremieres();
       for (const [key, value] of Object.entries(feedback)) {
         const id = Number(key);
         if (value.rating !== 'more' || documents.has(id)) continue;
@@ -220,7 +258,7 @@ export function createRecommendationCatalog({ db, tv, now, getSetting, setSettin
       const premiereIndex = buildRecommendationIndex([...documents.values()]);
       const anchors = followed.map(show => ({ ...starterMetadata.get(show.id), ...show }));
       return rankRecommendations(premiereIndex, anchors, feedback, {
-        focusId, limit, savedIds: [...savedIds], matchLanguage: false,
+        focusId, limit: media === 'movie' ? candidates.length : limit, savedIds: [...savedIds], matchLanguage: false,
         candidateIds: new Set(candidates.map(show => show.id)),
       });
     }
@@ -242,6 +280,7 @@ export function createRecommendationCatalog({ db, tv, now, getSetting, setSettin
     recommendations, premieres,
     contains: id => knownPremieres().has(id) || Boolean(readOne.get(id)),
     indiaReleases: () => india.rows(),
+    movies: india.movies, searchMovies: india.searchMovies, movieRefreshDue: india.movieRefreshDue, movieSyncing: india.syncing,
     refreshIndia: retry => india.refresh(retry),
     close: () => controller.abort(),
   };

@@ -2,7 +2,8 @@
 
 import { useState, type ComponentType, type ReactNode } from 'react';
 import { Bookmark, Check, ChevronRight, ListChecks, Play, Plus, Tv, X } from 'lucide-react';
-import { dateLabel, showToday } from './lib/dates';
+import { movieLabel } from '../local/media.mjs';
+import { dateLabel, showToday, servicesFor } from './lib/dates';
 import { progressFor, seasonsFor, watchEpisodes, watchKey } from '../local/watch-progress.mjs';
 import type { Episode, Show, WatchAction } from './lib/types';
 
@@ -27,17 +28,24 @@ interface WatchNextProps {
 
 export function WatchNext({ shows, saved, today, busy, onOpen, onSearch, onSave, Poster }: WatchNextProps) {
   const [service, setService] = useState('');
-  const services = [...new Set([...shows, ...saved].map(show => show.platform))].sort();
+  const services = [...new Set([...shows, ...saved].flatMap(servicesFor))].sort();
   const activeService = services.includes(service) ? service : '';
-  const matchesService = (show: Show) => !activeService || show.platform === activeService;
-  const tracking = shows.filter(show => show.watch?.mode === 'watching' && matchesService(show))
+  const matchesService = (show: Show) => !activeService || servicesFor(show).includes(activeService);
+  const movies = shows.filter(show => show.mediaType === 'movie' && show.watch?.mode !== 'later' && matchesService(show));
+  const unwatched = movies.filter(movie => !movie.watch?.watched.includes('movie'));
+  const seen = movies.filter(movie => movie.watch?.watched.includes('movie'));
+  const ready = unwatched.filter(movie => movie.premiereDate && movie.premiereDate <= showToday(movie, today));
+  const waiting = unwatched.filter(movie => !ready.includes(movie))
+    .sort((a, b) => (a.premiereDate ?? '9999').localeCompare(b.premiereDate ?? '9999'));
+  const series = shows.filter(show => show.mediaType !== 'movie');
+  const tracking = series.filter(show => show.watch?.mode === 'watching' && matchesService(show))
     .map(show => {
       const seasons = seasonsFor(show.episodes, show.watch?.watched, showToday(show, today));
       return { show, seasons, remaining: seasons.filter(season => season.watchedCount < season.releasedCount) };
     });
   const continueWatching = tracking.filter(item => item.remaining.length);
   const caughtUp = tracking.filter(item => !item.remaining.length);
-  const setup = shows.filter(show => !show.watch && matchesService(show));
+  const setup = series.filter(show => !show.watch && matchesService(show));
   const queue = saved.filter(matchesService);
   const total = continueWatching.reduce((count, item) => count + item.remaining.length, 0);
   const completed = tracking.reduce((count, item) => count + item.seasons.filter(season => season.checked && !season.airing).length, 0);
@@ -60,28 +68,40 @@ export function WatchNext({ shows, saved, today, busy, onOpen, onSearch, onSave,
       </div>
       <div className="watch-row-actions">
         {actions}
-        <button className="icon-button" aria-label={`Open ${show.name} seasons`} onClick={() => onOpen(show.id)}>
+        <button className="icon-button" aria-label={`Open ${show.name} details`} onClick={() => onOpen(show.id)}>
           <ChevronRight size={17} />
         </button>
       </div>
     </article>;
   }
 
+  function movieRow(movie: Show) {
+    const watched = movie.watch?.watched.includes('movie');
+    const label = movie.premiereDate ? movieLabel(movie) + ' · ' + dateLabel(movie.premiereDate, {month:'short',day:'numeric',year:'numeric'}) : 'OTT date unknown';
+    return row(movie, label, 'India' + (movie.language ? ' · ' + movie.language : ''),
+      <button className="small-button watch-mark" disabled={busy}
+        onClick={() => onSave({id: movie.id, action:'movie', watched: !watched}, movie.name)}>
+        <Check size={15}/>{watched ? 'Mark unwatched' : 'Mark watched'}
+      </button>);
+  }
+
   if (!shows.length && !saved.length) return <div className="feature-empty">
-    <Tv size={30} /><h2>Add your first show</h2><p>Start with something you’re watching or save a show for later.</p>
-    <button className="primary-button" onClick={onSearch}><Plus size={16} />Add a show</button>
+    <Tv size={30} /><h2>Add a show or movie</h2><p>Start with something you’re watching or save a show for later.</p>
+    <button className="primary-button" onClick={onSearch}><Plus size={16} />Add a title</button>
   </div>;
 
   return <div className="watch-page">
     <div className="watch-toolbar">
-      <p><Play size={15} /><strong>{seasonCount(total)} left to watch</strong><span>{seasonCount(completed)} watched</span></p>
+      <p><Play size={15} /><strong>{[series.length ? seasonCount(total) : '', movies.length ? ready.length + (ready.length === 1 ? ' movie' : ' movies') : ''].filter(Boolean).join(' · ') || 'Saved for Later'}{(series.length > 0 || movies.length > 0) && ' left to watch'}</strong>{series.length > 0 && <span>{seasonCount(completed)} watched</span>}</p>
       <label><span>Service</span><select aria-label="Filter Watch Next by service" value={activeService} onChange={event => setService(event.target.value)}>
         <option value="">All services</option>
         {services.map(platform => <option key={platform}>{platform}</option>)}
       </select></label>
     </div>
 
-    {section('Continue watching', continueWatching.length, continueWatching.map(({ show, remaining }) => {
+    {ready.length > 0 && section('Movies to watch', ready.length, ready.map(movieRow), '')}
+    {waiting.length > 0 && section('Waiting for OTT', waiting.length, waiting.map(movieRow), '')}
+    {series.length > 0 && section('Continue watching', continueWatching.length, continueWatching.map(({ show, remaining }) => {
       const next = remaining[0];
       const available = next.releasedCount - next.watchedCount;
       const backlog = remaining.length > 1 ? ` · ${seasonCount(remaining.length)} left` : '';
@@ -101,14 +121,22 @@ export function WatchNext({ shows, saved, today, busy, onOpen, onSearch, onSave,
     </details>}
 
     {section('Saved for Later', queue.length, queue.map(show => {
+      if (show.mediaType === 'movie') {
+        return row(show, show.premiereDate ? movieLabel(show) + ' · ' + dateLabel(show.premiereDate) : 'OTT date unknown', 'Movie · India',
+          <><button className="small-button" disabled={busy} onClick={() => onSave({id: show.id, action:'start'}, show.name)}>
+            <Plus size={14}/>Track movie</button>
+            <button className="icon-button" aria-label={`Remove ${show.name} from Saved for Later`} disabled={busy}
+              onClick={() => onSave({ id: show.id, action: 'remove-later' }, show.name)}><X size={16}/></button></>);
+      }
       const available = seasonsFor(show.episodes, show.watch?.watched, showToday(show, today)).filter(season => season.releasedCount > season.watchedCount).length;
       return row(show, available ? `${seasonCount(available)} ready to watch` : 'Waiting for a release', '',
         <><button className="small-button" disabled={busy} onClick={() => onOpen(show.id)}><Play size={14} />Start watching</button>
           <button className="icon-button" aria-label={`Remove ${show.name} from Saved for Later`} disabled={busy}
             onClick={() => onSave({ id: show.id, action: 'remove-later' }, show.name)}><X size={16} /></button></>);
-    }), 'Save a show from search or For You to try it later.')}
+    }), 'Save a title from search or For You to try it later.')}
 
-    {section('Caught up', caughtUp.length, caughtUp.map(({ show, seasons }) => {
+    {seen.length > 0 && section('Watched movies', seen.length, seen.map(movieRow), '')}
+    {series.length > 0 && section('Caught up', caughtUp.length, caughtUp.map(({ show, seasons }) => {
       const next = show.episodes.find(episode => episode.date > showToday(show, today));
       const releases = next ? `Next release ${dateLabel(next.date, { month: 'short', day: 'numeric', year: 'numeric' })}`
         : show.status === 'Ended' ? 'Series complete' : 'Next release date unannounced';

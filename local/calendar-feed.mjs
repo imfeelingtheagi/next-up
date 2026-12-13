@@ -1,3 +1,4 @@
+import { validId } from './media.mjs';
 import{createServer}from'node:http';
 import{createHash,timingSafeEqual}from'node:crypto';
 export async function startCalendarFeed({port,token,calendar,refresh}){
@@ -10,7 +11,7 @@ export async function startCalendarFeed({port,token,calendar,refresh}){
   const provided=url.searchParams.get('key')||'';
   if(url.pathname!=='/calendar.ics'||!/^[a-f0-9]{64}$/.test(provided)||!timingSafeEqual(Buffer.from(provided),Buffer.from(token)))return deny(403);
   const onlyShow=url.searchParams.has('show')?Number(url.searchParams.get('show')):null;
-  if(onlyShow!==null&&(!Number.isSafeInteger(onlyShow)||onlyShow<1||onlyShow>10000000))return deny(400);
+  if(onlyShow!==null&&!validId(onlyShow))return deny(400);
   try{
    refresh();const content=calendar(onlyShow,90);
    const hash=createHash('sha256').update(content.replace(/DTSTAMP:[^\r]*\r\n/g,'')).digest('hex');const etag=`W/"${hash}"`;

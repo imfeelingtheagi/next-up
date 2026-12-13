@@ -116,3 +116,15 @@
 .watch-season-row.is-watched { border-color: #475c34; }
 .watch-season-row.is-watched small { color: var(--accent); }
 .watch-season-status { color: var(--muted); font-size: 11px; }
+
+/* Movie search and OTT availability */
+.search-formats { margin: 0 27px 13px; }
+.search-result > div:nth-child(2) { min-width: 0; overflow-wrap: anywhere; }
+.search-result .movie-search-date { color: var(--accent); margin-top: 4px; font-size: 11px; }
+.movie-credits { margin-top: 12px; color: var(--muted); font-size: 12px; }
+.movie-date p + p { margin-top: 6px; color: var(--warm); }
+.movie-date { margin-bottom: 14px; }
+.badge.watched { color: var(--accent); }
+.search-result .poster-fallback span, .watch-poster .poster-fallback span { display: none; }
+.search-result .poster-fallback svg { width: 20px; }
+@media (max-width: 900px) { .sidebar-add { gap: 5px; font-size: 11px; padding-inline: 4px; } }

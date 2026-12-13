@@ -1,3 +1,4 @@
+import { isMovieId } from './media.mjs';
 import { cleanWatchState, watchEpisodes, watchKey } from './watch-progress.mjs';
 
 export class WatchError extends Error {
@@ -51,7 +52,7 @@ export function createWatchStore(db, now) {
     if (input.action === 'save-later') {
       if (current?.mode === 'later') return current;
       const count = db.prepare("SELECT COUNT(*) AS n FROM watch_progress WHERE mode='later'").get().n;
-      if (count >= 100) throw new WatchError('Saved for Later can hold up to 100 shows.');
+      if (count >= 100) throw new WatchError('Saved for Later can hold up to 100 titles.');
       return writeState(show.id, { mode: 'later', watched: current?.watched || [] });
     }
 
@@ -67,6 +68,11 @@ export function createWatchStore(db, now) {
       return writeState(show.id, watching);
     }
 
+    if (show.mediaType === 'movie') {
+      if (input.action !== 'movie' || typeof input.watched !== 'boolean') throw new WatchError('Choose a movie action.');
+      return writeState(show.id, { ...watching, watched: input.watched ? ['movie'] : [] });
+    }
+    if (input.action === 'movie') throw new WatchError('Choose a movie.');
     const released = watchEpisodes(show.episodes).filter(episode => episode.date <= today);
     const marks = new Set(watching.watched);
     if (input.action === 'caught-up') {
@@ -109,7 +115,7 @@ export function createWatchStore(db, now) {
 
   function restore(states) {
     db.exec('DELETE FROM watch_progress');
-    for (const [id, state] of Object.entries(states)) writeState(Number(id), cleanWatchState(state));
+    for (const [id, state] of Object.entries(states)) writeState(Number(id), cleanWatchState(state, isMovieId(Number(id))));
   }
 
   return {

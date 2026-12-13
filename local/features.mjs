@@ -1,3 +1,4 @@
+import { validId, isMovieId, releaseEntries, movieLabel } from './media.mjs';
 import { cleanWatchState } from './watch-progress.mjs';
 import { cleanRecommendationFeedback } from './recommendations.mjs';
 export const defaultPreferences={reminders:{enabled:false,premiereDays:7,episodeDays:0,hour:9},showReminders:{},showOverrides:{}};
@@ -25,6 +26,18 @@ export function cleanPreferences(input={}) {
 }
 export function changesBetween(previous,next,now=new Date()) {
   const today=releaseToday(now,next.region),changes=[];
+  if (next.mediaType === 'movie') {
+    const oldDate = previous.premiereDate || null;
+    const newDate = next.premiereDate;
+    if (!newDate || (oldDate === newDate && previous.platform === next.platform && previous.access === next.access)) return [];
+    const changed = oldDate && oldDate !== newDate;
+    return [{
+      key: 'movie:' + [oldDate, newDate, next.platform, next.access].join(':'),
+      kind: changed ? 'date_changed' : 'movie_announced',
+      title: next.name + (changed ? ' • OTT date changed' : oldDate ? ' • Streaming details updated' : ' • OTT date announced'),
+      body: movieLabel(next) + ' in India on ' + next.platform + ' · ' + newDate + '.', oldDate, newDate,
+    }];
+  }
   const key=e=>`${e.season}:${e.number??e.id}`;
   const before=new Map(previous.episodes.map(e=>[key(e),e]));
   for(const episode of next.episodes){
@@ -46,13 +59,19 @@ export function reminderPlan(shows,preferences,now=new Date()) {
   for(const show of shows){
     const today=releaseToday(now,show.region);
     const custom=preferences.showReminders[show.id]||{episodes:true,premieres:true};
-    for(const e of show.episodes){
-      if(e.date<today||(e.number===1?!custom.premieres:!custom.episodes))continue;
-      const lead=e.number===1?preferences.reminders.premiereDays:preferences.reminders.episodeDays;
+    for(const e of releaseEntries(show)){
+      const premiere=e.movie || e.number===1;
+      if(e.date<today||(premiere?!custom.premieres:!custom.episodes))continue;
+      let lead=premiere?preferences.reminders.premiereDays:preferences.reminders.episodeDays;
       const fire=new Date(`${e.date}T${String(preferences.reminders.hour).padStart(2,'0')}:00:00`);
       fire.setDate(fire.getDate()-lead);
+      if(e.movie && fire<=now && lead) {
+        // Announcements inside the configured lead time can still get a release-day reminder.
+        fire.setDate(fire.getDate()+lead);
+        lead=0;
+      }
       if(fire<=now)continue;
-      result.push({id:`${show.id}-${e.season}-${e.number??e.id}-${e.date}-${lead}-${preferences.reminders.hour}`,showId:show.id,title:e.number===1?`${show.name} returns ${lead===0?'today':`in ${lead} days`}`:`${show.name}: episode ${e.number??''} ${lead===0?'release day':`in ${lead} days`}`,body:`${e.date} · ${show.region==='IN'?'India':'US'} release date · ${show.platform}. Date-only reminder; release time may vary.`,fireAt:fire.toISOString()});
+      result.push({id:`${show.id}-${e.season}-${e.number??e.id}-${e.date}-${lead}-${preferences.reminders.hour}`,showId:show.id,title:e.movie ? show.name+' · '+e.name+(lead===0?' today':' in '+lead+(lead===1?' day':' days')) : e.number===1?`${show.name} returns ${lead===0?'today':`in ${lead} days`}`:`${show.name}: episode ${e.number??''} ${lead===0?'release day':`in ${lead} days`}`,body:`${e.date} · ${show.region==='IN'?'India':'US'} release date · ${show.platform}. Date-only reminder; release time may vary.`,fireAt:fire.toISOString()});
     }
   }
   return result.sort((a,b)=>a.fireAt.localeCompare(b.fireAt)).slice(0,60);
@@ -61,20 +80,28 @@ const escapeICS=value=>String(value).replace(/\\/g,'\\\\').replace(/\r?\n/g,'\\n
 const fold=line=>{let result='',part='';for(const character of line){if(Buffer.byteLength(part+character)>75){result+=part+'\r\n';part=' ';}part+=character;}return result+part;};
 export function calendarExport(shows,{now=new Date(),onlyShow=null,pastDays=0}={}){
   const stamp=now.toISOString().replace(/[-:]/g,'').replace(/\.\d{3}/,'');
- const lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Next Up//Local TV Calendar//EN','CALSCALE:GREGORIAN','METHOD:PUBLISH','X-WR-CALNAME:Next Up — TV releases','X-PUBLISHED-TTL:PT1H','REFRESH-INTERVAL;VALUE=DURATION:PT1H'];
+ const lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Next Up//Local TV Calendar//EN','CALSCALE:GREGORIAN','METHOD:PUBLISH','X-WR-CALNAME:Next Up — TV & movie releases','X-PUBLISHED-TTL:PT1H','REFRESH-INTERVAL;VALUE=DURATION:PT1H'];
   for(const show of shows){if(onlyShow&&show.id!==onlyShow)continue;
     const cutoff=new Date(releaseToday(now,show.region)+'T12:00:00Z');cutoff.setUTCDate(cutoff.getUTCDate()-pastDays);
     const earliest=cutoff.toISOString().slice(0,10);
-    for(const e of show.episodes){
+    for(const e of releaseEntries(show)){
     if(e.date<earliest)continue;
     const end=new Date(e.date+'T12:00:00Z');end.setUTCDate(end.getUTCDate()+1);
     const source=e.announcementUrl || show.sourceUrl;
-    lines.push('BEGIN:VEVENT',`UID:${show.id}-s${e.season}-e${e.number??e.id}@nextup.local`,`DTSTAMP:${stamp}`,`LAST-MODIFIED:${new Date(show.checkedAt).toISOString().replace(/[-:]/g,'').replace(/\.\d{3}/,'')}`,`SEQUENCE:${Math.floor(Date.parse(show.checkedAt)/1000)}`,`DTSTART;VALUE=DATE:${e.date.replaceAll('-','')}`,`DTEND;VALUE=DATE:${end.toISOString().slice(0,10).replaceAll('-','')}`,`SUMMARY:${escapeICS(show.name+(e.number===1?` — ${e.season === 0 ? 'New season' : 'Season ' + e.season} premiere`:` — S${e.season} E${e.number??'Special'}`))}`,`DESCRIPTION:${escapeICS(`${e.name}\n${show.platform}\n${show.region==='IN'?'India':'US'} release date. Dates can change. Re-export for updates.\n${source}`)}`,`URL:${escapeICS(source)}`,'END:VEVENT');
+    const uid = e.movie ? 'movie-' + show.id : show.id + '-s' + e.season + '-e' + (e.number ?? e.id);
+    lines.push('BEGIN:VEVENT',`UID:${uid}@nextup.local`,`DTSTAMP:${stamp}`,`LAST-MODIFIED:${new Date(show.checkedAt).toISOString().replace(/[-:]/g,'').replace(/\.\d{3}/,'')}`,`SEQUENCE:${Math.floor(Date.parse(show.checkedAt)/1000)}`,`DTSTART;VALUE=DATE:${e.date.replaceAll('-','')}`,`DTEND;VALUE=DATE:${end.toISOString().slice(0,10).replaceAll('-','')}`,`SUMMARY:${escapeICS(show.name+(e.movie?' — '+e.name+' · '+show.platform:e.number===1?` — ${e.season === 0 ? 'New season' : 'Season ' + e.season} premiere`:` — S${e.season} E${e.number??'Special'}`))}`,`DESCRIPTION:${escapeICS(`${e.name}\n${show.platform}\n${show.region==='IN'?'India':'US'} release date. Dates can change. Re-export for updates.\n${source}`)}`,`URL:${escapeICS(source)}`,'END:VEVENT');
   }}
   return lines.concat('END:VCALENDAR').map(fold).join('\r\n')+'\r\n';
 }
 function validateBackupShows(shows) {
   for(const s of shows){
+    if ((s.mediaType === 'movie') !== isMovieId(s.id)) throw new Error('Invalid media type in this backup.');
+    if (isMovieId(s.id) && (s.region !== 'IN' || s.episodes?.length !== 0 || !s.sourceUrl
+      || (s.premiereDate !== undefined && !validDate(s.premiereDate)) || (s.access && s.access !== 'rental')
+      || [s.cast, s.directors].some(list => list !== undefined && (!Array.isArray(list) || list.some(name => typeof name !== 'string')))
+      || (s.availability !== undefined && (!Array.isArray(s.availability) || s.availability.some(a => typeof a?.platform !== 'string'))))) {
+      throw new Error('Invalid movie data in this backup.');
+    }
     if(typeof s.name!=='string'||!s.name||s.name.length>500||typeof s.platform!=='string'||typeof s.status!=='string'||typeof s.summary!=='string'||s.summary.length>50000||!Array.isArray(s.genres)||s.genres.some(g=>typeof g!=='string')||!Array.isArray(s.episodes)||s.episodes.length>20000||!Number.isFinite(Date.parse(s.checkedAt)))throw new Error('Backup contains invalid show data.');
     for(const field of ['poster','backdrop'])if(s[field]!==null&&s[field]!==undefined&&!/^\/posters\/[\w.-]+$/.test(s[field])&&!/^https:\/\/static\.tvmaze\.com\//.test(s[field])&&!/^https:\/\/image\.tmdb\.org\/t\/p\/w\d+\/[\w.-]+$/.test(s[field]))throw new Error('Backup contains an unsupported artwork URL.');
     for(const field of ['sourceUrl','officialUrl'])if(s[field]){let url;try{url=new URL(s[field]);}catch{throw new Error('Invalid source link.');}if(url.protocol!=='https:')throw new Error('Source links must use HTTPS.');}
@@ -94,7 +121,6 @@ function validateWatchBackup(watch, followedIds) {
     || !watch.progress || typeof watch.progress !== 'object' || Array.isArray(watch.progress)) {
     throw new Error('Invalid Watch Next data in this backup.');
   }
-  const validId = id => Number.isSafeInteger(id) && id >= 1 && id <= 10000000;
   const savedIds = new Set(watch.saved.map(show => show?.id));
   if (savedIds.size !== watch.saved.length || [...savedIds].some(id => !validId(id))) {
     throw new Error('Invalid saved show in this backup.');
@@ -106,7 +132,7 @@ function validateWatchBackup(watch, followedIds) {
   if (entries.length > 200) throw new Error('Too many Watch Next entries in this backup.');
   for (const [id, state] of entries) {
     if (!allowedIds.has(Number(id)) || String(Number(id)) !== id) throw new Error('Invalid watch progress show ID.');
-    const validated = cleanWatchState(state);
+    const validated = cleanWatchState(state, isMovieId(Number(id)));
     if ((validated.mode === 'later') !== savedIds.has(Number(id))) throw new Error('Inconsistent Saved for Later data.');
     progress[id] = validated;
   }
@@ -117,7 +143,7 @@ function validateWatchBackup(watch, followedIds) {
 export function validateBackup(input){
   if(!input||![1,2].includes(input.version)||!Array.isArray(input.followedIds)||input.followedIds.length>100||!Array.isArray(input.shows))throw new Error('Choose a valid Next Up backup JSON file.');
   const ids=[...new Set(input.followedIds)];
-  if(ids.some(id=>!Number.isSafeInteger(id)||id<1||id>10000000))throw new Error('Backup contains an invalid show ID.');
+  if(ids.some(id=>!validId(id)))throw new Error('Backup contains an invalid show ID.');
   const shows=input.shows.filter(s=>ids.includes(s?.id));
   validateBackupShows(shows);
   if(ids.some(id=>!shows.some(s=>s.id===id)))throw new Error('This backup is missing the schedules for one or more followed shows.');

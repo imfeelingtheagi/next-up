@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { movieListings, parseMovieSearch, searchMovieCatalog } from './movies.mjs';
 import { releaseToday } from './features.mjs';
 
 const DAY = 86_400_000;
@@ -14,7 +15,7 @@ const platforms = {
   'apple-tv': 'Apple TV', lionsgate: 'Lionsgate Play', discovery: 'Discovery+',
 };
 const languages = {
-  hi: 'Hindi', ta: 'Tamil', te: 'Telugu', ml: 'Malayalam', kn: 'Kannada', bn: 'Bengali',
+  as: 'Assamese', bho: 'Bhojpuri', hi: 'Hindi', ta: 'Tamil', te: 'Telugu', ml: 'Malayalam', kn: 'Kannada', bn: 'Bengali',
   mr: 'Marathi', pa: 'Punjabi', gu: 'Gujarati', or: 'Odia', en: 'English', ko: 'Korean',
   ja: 'Japanese', es: 'Spanish', fr: 'French', zh: 'Chinese', tr: 'Turkish', de: 'German',
   pt: 'Portuguese', it: 'Italian', th: 'Thai', id: 'Indonesian', tl: 'Filipino', ur: 'Urdu',
@@ -91,26 +92,40 @@ function ottDetails(html) {
     serialized += JSON.parse(chunk);
   }
   const records = new Map();
+  const providers = new Map();
   function visit(value) {
     if (value === null || typeof value !== 'object') return;
-    if (value.type === 'tv' && Number.isSafeInteger(value.id) && iso(value.releaseDate) && typeof value.title === 'string') {
-      records.set(value.id + ':' + value.releaseDate, value);
+    if (Number.isInteger(value.id) && Array.isArray(value.regions) && value.regions.includes('IN')
+      && typeof value.name === 'string' && typeof value.slug === 'string') {
+      providers.set(value.id, platforms[value.slug] ?? platformLabel(value.name));
+    }
+    if (['tv', 'movie'].includes(value.type) && Number.isSafeInteger(value.id) && iso(value.releaseDate) && typeof value.title === 'string') {
+      const key = value.type + ':' + value.id + ':' + value.releaseDate;
+      const existing = records.get(key);
+      if (value.type === 'movie' && Array.isArray(existing?.sourceIds) && Array.isArray(value.sourceIds)
+        && existing.availableRegions?.includes('IN') && value.availableRegions?.includes('IN')) {
+        value.sourceIds = [...existing.sourceIds, ...value.sourceIds];
+      }
+      if (!existing?.availableRegions?.includes('IN') || value.availableRegions?.includes('IN')) records.set(key, value);
       return;
     }
     for (const child of Object.values(value)) visit(child);
   }
   for (const line of serialized.split('\n')) {
     const separator = line.indexOf(':');
-    if (separator < 0 || !'[{'.includes(line[separator + 1] ?? ' ') || !line.includes('"releaseDate"')) continue;
+    if (separator < 0 || !'[{'.includes(line[separator + 1] ?? ' ') || (!line.includes('"releaseDate"') && !line.includes('"platforms"'))) continue;
     let node;
     try { node = JSON.parse(line.slice(separator + 1)); } catch { continue; }
     visit(node);
   }
-  return records;
+  return { records, providers };
 }
 
-export function parseOttWeek(html, week) {
-  const details = ottDetails(html);
+export function parseMovieWeek(html, week, details = ottDetails(html)) {
+  return movieListings(details.records, details.providers, week, offsetDate(week, 6), languages, plain);
+}
+
+export function parseOttWeek(html, week, { records: details } = ottDetails(html)) {
   const rows = [];
   let recognized = false;
   for (const [article] of html.matchAll(/<article\b[^>]*>[\s\S]*?<\/article>/g)) {
@@ -120,7 +135,7 @@ export function parseOttWeek(html, week) {
     if (!link || !kind || !iso(date) || date < week || date > offsetDate(week, 6)) continue;
     recognized = true;
     const [, path, id] = link;
-    const item = details.get(id + ':' + date);
+    const item = details.get('tv:' + id + ':' + date);
     if (Array.isArray(item?.availableRegions) && item.availableRegions.length && !item.availableRegions.includes('IN')) continue;
     const name = plain(article.match(/<h3\b[^>]*>([\s\S]*?)<\/h3>/)?.[1]);
     const poster = /^https:\/\/image\.tmdb\.org\/t\/p\/w\d+\/[\w.-]+$/.test(item?.posterUrl ?? '') ? item.posterUrl : null;
@@ -138,7 +153,7 @@ export function parseOttWeek(html, week) {
       if (show) rows.push(show);
     }
   }
-  if (!recognized && !/\b0 new releases\b/.test(html) && !html.includes('No new releases')) {
+  if (!recognized && !details.size && !/\b0 new releases\b/.test(html) && !html.includes('No new releases')) {
     if (!html.includes('CollectionPage') || /card-badge right[^"]*"[^>]*>New (?:season|series)<\/span>/.test(html)) {
       throw new Error('Unexpected OTTweek release page.');
     }
@@ -243,8 +258,10 @@ function mergeAnnouncements(rows) {
   return [...united.values()];
 }
 
-export function createIndiaPremieres({ now, getSetting, setSetting, signal, loadPage = publicPage }) {
+export function createIndiaPremieres({ now, getSetting, setSetting, signal, loadPage = publicPage, onMoviesUpdated }) {
   const setting = 'indiaPremieres';
+  let movieCache;
+  const searches = new Map();
   let snapshot = getSetting(setting, {});
   let task;
   let lastAttempt = -Infinity;
@@ -252,9 +269,13 @@ export function createIndiaPremieres({ now, getSetting, setSetting, signal, load
 
   function sources(today) {
     const monday = offsetDate(today, -((new Date(today).getUTCDay() + 6) % 7));
+    // The weekly page embeds all formats in one dataset, including movies when TV cards are selected.
     const weeks = Array.from({ length: 14 }, (_, index) => offsetDate(monday, (index - 9) * 7)).map(week => ({
       key: week, url: OTT + '/week/' + week + '?type=tv&kind=new-series%2Cnew-season',
-      read: html => parseOttWeek(html, week), maxAge: week <= offsetDate(monday, -7) ? 7 * DAY : DAY,
+      read: html => {
+        const details = ottDetails(html);
+        return { rows: parseOttWeek(html, week, details), movies: parseMovieWeek(html, week, details) };
+      }, maxAge: week <= offsetDate(monday, -7) ? 7 * DAY : DAY,
     }));
     return [...weeks, { key: 'jio', url: JIO, read: parseJioStar, maxAge: DAY },
       { key: 'prime', url: PRIME, read: parsePrimeRoundup, maxAge: DAY },
@@ -266,7 +287,7 @@ export function createIndiaPremieres({ now, getSetting, setSetting, signal, load
     const time = clock.getTime();
     const today = releaseToday(clock, 'IN');
     const active = sources(today);
-    const stale = active.filter(source => retry || time - (snapshot[source.key]?.checkedAt ?? -Infinity) >= source.maxAge);
+    const stale = active.filter(source => retry || (iso(source.key) && !snapshot[source.key]?.movies) || time - (snapshot[source.key]?.checkedAt ?? -Infinity) >= source.maxAge);
     if (loadPage && !task && stale.length && !signal.aborted && (!error || retry || time - lastAttempt >= 15 * 60_000)) {
       error = null;
       lastAttempt = time;
@@ -280,12 +301,16 @@ export function createIndiaPremieres({ now, getSetting, setSetting, signal, load
           const outcomes = await Promise.allSettled(part.map(async source => source.read(await loadPage(source.url, signal))));
           if (signal.aborted) return;
           for (const [index, outcome] of outcomes.entries()) {
-            if (outcome.status === 'fulfilled') next[part[index].key] = { checkedAt: time, rows: outcome.value };
-            else failures++;
+            if (outcome.status === 'fulfilled') {
+              const payload = Array.isArray(outcome.value) ? { rows: outcome.value } : outcome.value;
+              next[part[index].key] = { checkedAt: time, ...payload };
+            } else failures++;
           }
           setSetting(setting, next);
           snapshot = { ...next };
+          movieCache = undefined;
         }
+        onMoviesUpdated?.();
         if (failures) error = 'Some India release sources couldn’t refresh. Saved dates are shown where available.';
       })().catch(() => {
         if (!signal.aborted) error = 'Couldn’t refresh the India release sources.';
@@ -301,7 +326,49 @@ export function createIndiaPremieres({ now, getSetting, setSetting, signal, load
   async function refresh(retry) {
     get(retry);
     await task;
+    return error;
   }
 
-  return { get, rows, refresh };
+  function movies() {
+    if (movieCache) return movieCache;
+    const byId = new Map();
+    // Prefer the most recently checked listing when a film moves between weeks.
+    for (const week of Object.values(snapshot).sort((a, b) => a.checkedAt - b.checkedAt)) {
+      for (const movie of week.movies ?? []) {
+        const old = byId.get(movie.id);
+        if (old?.premiereDate === movie.premiereDate) {
+          const platforms = [...new Set([...old.availability, ...movie.availability].map(item => item.platform))].sort();
+          byId.set(movie.id, { ...movie, platform: platforms.join(', '), availability: platforms.map(platform => ({ region: 'IN', platform })) });
+        } else byId.set(movie.id, movie);
+      }
+    }
+    movieCache = [...byId.values()];
+    return movieCache;
+  }
+
+  async function searchMovies(query, cached) {
+    get();
+    let online = [];
+    let offline = false;
+    const prior = searches.get(query);
+    if (prior && now().getTime() - prior.time < 5 * 60_000) online = prior.rows;
+    else if (loadPage) {
+      try {
+        online = parseMovieSearch(await loadPage(OTT + '/search?q=' + encodeURIComponent(query), signal), plain);
+        if (searches.size >= 30) searches.delete(searches.keys().next().value);
+        searches.set(query, {time:now().getTime(), rows:online});
+      } catch { offline = true; }
+    }
+    const results = searchMovieCatalog(query, online, movies(), cached);
+    return { results, offline, syncing: Boolean(task) };
+  }
+
+  function movieRefreshDue() {
+    const clock = now();
+    return !task && clock.getTime() - lastAttempt >= 15 * 60_000 &&
+      sources(releaseToday(clock, 'IN')).some(({ key, maxAge }) => iso(key) &&
+        (!snapshot[key]?.movies || clock.getTime() - snapshot[key].checkedAt >= maxAge));
+  }
+
+  return { get, rows, movies, searchMovies, refresh, movieRefreshDue, syncing: () => Boolean(task) };
 }

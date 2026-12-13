@@ -1,3 +1,5 @@
+import { isMovieId } from './media.mjs';
+import { trackedMovie } from './movies.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync, readFileSync, existsSync, writeFileSync, renameSync, readdirSync, unlinkSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -32,18 +34,18 @@ export function createStore({databasePath,initialIds,tv=requestJSON,indiaFetch=t
  const preferences=()=>cleanPreferences(getSetting('preferences',defaultPreferences));
  const rawShows=()=>db.prepare('SELECT c.data FROM followed_shows f JOIN show_cache c ON c.show_id=f.show_id ORDER BY f.added_at,f.show_id').all().map(row=>JSON.parse(row.data));
  const watch = createWatchStore(db, now);
- const catalog = createRecommendationCatalog({db, tv, now, getSetting, setSetting, indiaFetch, pagePause:recommendationPagePause});
+ const catalog = createRecommendationCatalog({db, onMoviesUpdated: syncMovieDates, tv, now, getSetting, setSetting, indiaFetch, pagePause:recommendationPagePause});
  const recommendationFeedback = () => getSetting('recommendationFeedback', {});
 
- function getRecommendations(focusId, retry = false, region = '') {
+ function getRecommendations(focusId, retry = false, region = '', media = 'all') {
   const followed = rawShows();
   if (focusId && !followed.some(show => show.id === focusId)) {
-   throw new TrackerError('Choose a show from your followed list.', 404);
+   throw new TrackerError('Choose a title in your library.', 404);
   }
   const feedback = recommendationFeedback();
   return region
-   ? catalog.premieres(followed, feedback, focusId, retry, watch.queue(), region)
-   : catalog.recommendations(followed, feedback, focusId, retry, watch.queueIds());
+   ? catalog.premieres(followed, feedback, focusId, retry, watch.queue(), region, media)
+   : catalog.recommendations(followed, feedback, focusId, retry, watch.queueIds(), media);
  }
 
  function saveRecommendationFeedback(id, rating) {
@@ -51,7 +53,7 @@ export function createStore({databasePath,initialIds,tv=requestJSON,indiaFetch=t
   if (rating === null) {
    delete feedback[id];
   } else {
-   if (!catalog.contains(id) && !cachedShow.get(id)) throw new TrackerError('This show is not in the local catalog.', 404);
+   if (!catalog.contains(id) && !cachedShow.get(id)) throw new TrackerError('This title is missing from the local catalog.', 404);
    feedback[id] = { rating, updatedAt: now().toISOString() };
   }
   try {
@@ -89,7 +91,12 @@ export function createStore({databasePath,initialIds,tv=requestJSON,indiaFetch=t
    const previous=previousRow ? JSON.parse(previousRow.data) : null;
    const checkedAt=now().toISOString();
    let data;
-   if (isIndiaDiscoveryId(id)) {
+   if (isMovieId(id)) {
+    const listing = catalog.movies().find(movie => movie.id === id);
+    const film = listing ?? (previous?.premiereDate ? previous : searchCache.get(id) ?? previous);
+    if (!film) throw new TrackerError('Find this movie again before adding it.',404);
+    data = trackedMovie(film, checkedAt);
+   } else if (isIndiaDiscoveryId(id)) {
     data=indiaShow(catalog.indiaReleases().filter(show=>show.id===id),previous,checkedAt);
     if (!data) throw new TrackerError('This announcement is no longer in the local catalog.',404);
    } else {
@@ -105,16 +112,46 @@ export function createStore({databasePath,initialIds,tv=requestJSON,indiaFetch=t
  }
  function response(refreshFailures=0){const events=activity(),readId=getSetting('activityReadId',0);return {shows:savedShows(),watchLater:watch.queue(),refreshFailures,loadedAt:now().toISOString(),preferences:preferences(),activity:events,unreadActivity:events.filter(e=>e.id>readId).length,backups:listBackups()};}
  async function getShows(force=false){
-  const rows=refreshableShows.all();let refreshFailures=0;
-  if (rows.some(row=>row.region==='IN')) await catalog.refreshIndia();
+  const all=refreshableShows.all();
+  const rows=all.filter(row=>!isMovieId(row.show_id));
+  let refreshFailures=0;
+  if (all.some(row=>row.region==='IN')) {
+   const error = await catalog.refreshIndia(force);
+   if (error) refreshFailures++;
+   syncMovieDates();
+  }
   for(let i=0;i<rows.length;i+=3){let didRefresh=false;await Promise.all(rows.slice(i,i+3).map(async row=>{if(row.checked_at&&now().getTime()-Date.parse(row.checked_at)<(force?60000:SIX_HOURS))return;didRefresh=true;try{await cacheShow(row.show_id);}catch{refreshFailures++;}}));if(didRefresh&&i+3<rows.length&&rows.length>5)await new Promise(resolve=>setTimeout(resolve,5000));}
   writeBackup('daily');return response(refreshFailures);
  }
+ // Search hits are ephemeral until explicitly added or saved. Only tracked titles persist.
+ const searchCache = new Map();
+ async function searchMovies(query) {
+  const cached = [...rawShows(), ...watch.queue()].filter(show => isMovieId(show.id));
+  const response = await catalog.searchMovies(query, cached);
+  for (const row of response.results) {
+   if (searchCache.size >= 200) searchCache.delete(searchCache.keys().next().value);
+   searchCache.set(row.id, row);
+  }
+  return response;
+ }
+
+ function syncMovieDates() {
+  const releases = new Map(catalog.movies().map(row => [row.id, row]));
+  for (const {show_id:id} of refreshableShows.all()) {
+   if (!isMovieId(id) || !releases.has(id)) continue;
+   const previous = JSON.parse(cachedShow.get(id).data);
+   const next = trackedMovie(releases.get(id), now().toISOString());
+   if (JSON.stringify({...next,checkedAt:previous.checkedAt}) === JSON.stringify(previous)) continue;
+   if (watch.isFollowed(id)) for (const event of changesBetween(previous,next,now())) record(next,event);
+   putCache.run(id,JSON.stringify(next),next.checkedAt);
+  }
+ }
+
  const cachedShow = db.prepare('SELECT data FROM show_cache WHERE show_id=?');
  function followCachedShow(id) {
   if (watch.isFollowed(id)) return;
   if (db.prepare('SELECT COUNT(*) AS n FROM followed_shows').get().n >= 100) {
-   throw new TrackerError('Your list can hold up to 100 shows.', 400);
+   throw new TrackerError('Your list can hold up to 100 titles.', 400);
   }
   db.prepare('INSERT INTO followed_shows(show_id,added_at) VALUES(?,?)').run(id, now().toISOString());
  }
@@ -122,7 +159,7 @@ export function createStore({databasePath,initialIds,tv=requestJSON,indiaFetch=t
  async function addShow(id) {
   if (watch.isFollowed(id)) return;
   const cached=cachedShow.get(id);
-  if (!cached || isIndiaDiscoveryId(id)) {
+  if (!cached || isIndiaDiscoveryId(id) || isMovieId(id)) {
    await cacheShow(id);
   } else {
    const show=JSON.parse(cached.data);
@@ -135,15 +172,18 @@ export function createStore({databasePath,initialIds,tv=requestJSON,indiaFetch=t
    }
   }
   followCachedShow(id);
+  if (isMovieId(id) && watch.stateFor(id)?.mode === 'later') {
+   watch.apply(JSON.parse(cachedShow.get(id).data), {action:'start'});
+  }
  }
 
  async function updateWatch(input) {
   let row = cachedShow.get(input.id);
-  if (!row && input.action === 'save-later') {
+  if ((!row || isMovieId(input.id)) && input.action === 'save-later') {
    await cacheShow(input.id);
    row = cachedShow.get(input.id);
   }
-  if (!row) throw new TrackerError('This show is unavailable.', 404);
+  if (!row) throw new TrackerError('This title is unavailable.', 404);
   const show = JSON.parse(row.data);
   db.exec('BEGIN IMMEDIATE');
   try {
@@ -170,6 +210,7 @@ export function createStore({databasePath,initialIds,tv=requestJSON,indiaFetch=t
   UNION
   SELECT w.show_id, c.checked_at, json_extract(c.data,'$.region') AS region FROM watch_progress w LEFT JOIN show_cache c ON c.show_id=w.show_id WHERE w.mode='later'
  `);
- const needsRefresh=()=>refreshableShows.all().some(row=>!row.checked_at||now().getTime()-Date.parse(row.checked_at)>=SIX_HOURS);
- return {getShows,needsRefresh,savedShows,response,addShow,removeShow,updateWatch,searchShows,exportBackup,writeBackup,listBackups,restoreBackup,restoreSaved,updatePreferences,markActivityRead,desktopState:()=>({reminders:reminderPlan(savedShows(),preferences(),now()),unreadActivity:response().unreadActivity,remindersEnabled:preferences().reminders.enabled}),calendarToken,getRecommendations,saveRecommendationFeedback,calendar:(onlyShow,pastDays=0)=>calendarExport(savedShows(),{now:now(),onlyShow,pastDays}),close:()=>{catalog.close();db.close();}};
+ const needsRefresh=()=>refreshableShows.all().some(row=>isMovieId(row.show_id)
+  ? catalog.movieRefreshDue() : !row.checked_at || now().getTime()-Date.parse(row.checked_at)>=SIX_HOURS);
+ return {getShows,movieSyncing:catalog.movieSyncing,needsRefresh,savedShows,response,addShow,removeShow,updateWatch,searchShows,searchMovies,exportBackup,writeBackup,listBackups,restoreBackup,restoreSaved,updatePreferences,markActivityRead,desktopState:()=>({reminders:reminderPlan(savedShows(),preferences(),now()),unreadActivity:response().unreadActivity,remindersEnabled:preferences().reminders.enabled}),calendarToken,getRecommendations,saveRecommendationFeedback,calendar:(onlyShow,pastDays=0)=>calendarExport(savedShows(),{now:now(),onlyShow,pastDays}),close:()=>{catalog.close();db.close();}};
 }

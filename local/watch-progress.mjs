@@ -55,10 +55,10 @@ export function seasonsFor(episodes, watched, today) {
 }
 
 /** @param {unknown} input */
-export function cleanWatchState(input) {
+export function cleanWatchState(input, movie = false) {
   if (!input || typeof input !== 'object' || !('mode' in input) || !('watched' in input)
     || (input.mode !== 'watching' && input.mode !== 'later') || !Array.isArray(input.watched)
-    || input.watched.length > 20000 || input.watched.some(key => typeof key !== 'string' || !/^[1-9]\d*:[1-9]\d*$/.test(key))) {
+    || input.watched.length > 20000 || input.watched.some(key => typeof key !== 'string' || (movie ? key !== 'movie' : !/^[1-9]\d*:[1-9]\d*$/.test(key)))) {
     throw new Error('Invalid watch progress in this backup.');
   }
   return { mode: input.mode, watched: [...new Set(input.watched)] };

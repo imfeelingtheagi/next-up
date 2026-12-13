@@ -1,3 +1,4 @@
+import { validId } from './media.mjs';
 const stopWords = new Set(
   ('about across after again against also among another around because before being between both comes could ' +
    'during does each even every find follows from going have having here herself himself into just life lives living ' +
@@ -83,25 +84,31 @@ function match(anchor, candidate) {
     .reduce((sum, genre) => sum + genreWeight(genre), 0);
   const genreScore = genres.reduce((sum, genre) => sum + genreWeight(genre), 0) / (genreTotal || 1);
 
+  const director = anchor.directors?.find(person => candidate.directors?.includes(person));
+  const actor = anchor.cast?.find(person => candidate.cast?.includes(person));
+  const credit = director || actor;
+  const sameLanguage = (anchor.mediaType === 'movie' || candidate.mediaType === 'movie')
+    && anchor.language && anchor.language === candidate.language;
+  const localGenre = sameLanguage && anchor.language !== 'English' && genres.length > 0;
   // Generic genre overlap alone rarely makes a useful recommendation.
   const distinctiveGenre = genres.some(genre => !broadGenres.has(genre));
   const specificTopics = topics.filter(topic => !broadTopics.has(topic));
-  if (!specificTopics.length && !distinctiveGenre && textScore < 0.13 && genres.length < 2) return null;
-  if (!topics.length && !genres.length && textScore < 0.13) return null;
+  if (!credit && !localGenre && !specificTopics.length && !distinctiveGenre && textScore < 0.13 && genres.length < 2) return null;
+  if (!credit && !topics.length && !genres.length && textScore < 0.13) return null;
 
   const topicScore = Math.min(1, (specificTopics.length ? 0.58 : 0) + specificTopics.length * 0.14
     + (topics.length - specificTopics.length) * 0.16);
-  const similarity = 0.47 * textScore + 0.28 * genreScore + 0.25 * topicScore;
+  const similarity = 0.47 * textScore + 0.28 * genreScore + 0.25 * topicScore + (sameLanguage ? 0.055 : 0) + (director ? 0.24 : actor ? 0.14 : 0);
   if (similarity < 0.085) return null;
 
   const rating = Number.isFinite(candidate.rating) ? Math.min(10, Math.max(0, candidate.rating)) : 6;
   const formatBonus = anchor.type && candidate.type === anchor.type ? 0.025 : 0;
-  const reason = specificTopics[0] || genres.sort((a, b) => genreWeight(b) - genreWeight(a)).slice(0, 2).join(' · ')
+  const reason = (director ? 'Directed by ' + director : actor ? 'With ' + actor : '') || specificTopics[0] || (localGenre && genres.length === 1 ? anchor.language + ' · ' + genres[0] : '') || genres.sort((a, b) => genreWeight(b) - genreWeight(a)).slice(0, 2).join(' · ')
     || topics[0] || 'Similar premise';
   return { score: similarity + rating * 0.003 + formatBonus, reason };
 }
 
-export function rankRecommendations(index, followed, feedback, { focusId = null, limit = 12, savedIds = [], candidateIds = null, matchLanguage = true } = {}) {
+export function rankRecommendations(index, followed, feedback, { focusId = null, limit = 12, savedIds = [], candidateIds = null, matchLanguage = true, media = 'all' } = {}) {
   const ratingFor = id => feedback[id]?.rating;
   const followedIds = new Set(followed.map(show => show.id));
   const excludedIds = new Set([...followedIds, ...savedIds]);
@@ -124,24 +131,33 @@ export function rankRecommendations(index, followed, feedback, { focusId = null,
     }
   }
 
-  const candidatesInScope = candidateIds ? index.documents.filter(document => candidateIds.has(document.id)) : index.documents;
+  const candidatesInScope = index.documents.filter(document =>
+    (!candidateIds || candidateIds.has(document.id)) && (media === 'all' || (document.mediaType ?? 'tv') === media));
   const lanes = [];
   for (const anchor of anchors) {
     anchor.vector = index.vectorFor(anchor);
-    const candidates = [];
+    const movies = [];
+    const shows = [];
     for (const candidate of candidatesInScope) {
       if (excludedIds.has(candidate.id) || candidate.id === anchor.id || ratingFor(candidate.id) === 'hide') continue;
-      if (matchLanguage && anchor.language && candidate.language && anchor.language !== candidate.language) continue;
-      if (anchor.type === 'Scripted' && candidate.type && candidate.type !== 'Scripted') continue;
+      const movieMatch = anchor.mediaType === 'movie' || candidate.mediaType === 'movie';
+      if (!movieMatch && matchLanguage && anchor.language && candidate.language && anchor.language !== candidate.language) continue;
+      if (!movieMatch && anchor.type === 'Scripted' && candidate.type && candidate.type !== 'Scripted') continue;
       const result = match(anchor, candidate);
-      if (result) candidates.push({ candidate, ...result });
+      if (result) {
+        const lane = candidate.mediaType === 'movie' ? movies : shows;
+        lane.push({ candidate, ...result });
+      }
     }
-    candidates.sort((a, b) => b.score - a.score || a.candidate.id - b.candidate.id);
-    if (candidates.length) lanes.push({ anchor, candidates, cursor: 0, picked: 0 });
+    for (const candidates of [movies, shows]) {
+      candidates.sort((a, b) => b.score - a.score || a.candidate.id - b.candidate.id);
+      if (candidates.length) lanes.push({ anchor, candidates: candidates.slice(0, limit), movie: candidates === movies, cursor: 0, picked: 0 });
+    }
   }
 
   const results = [];
   const seen = new Set();
+  let pickedMovies = 0;
   while (results.length < limit) {
     const available = lanes.filter(lane => {
       while (lane.cursor < lane.candidates.length && seen.has(lane.candidates[lane.cursor].candidate.id)) lane.cursor++;
@@ -151,7 +167,10 @@ export function rankRecommendations(index, followed, feedback, { focusId = null,
     const priority = lane => lane.candidates[lane.cursor].score * (lane.anchor.preferred ? 1.6 : 1)
       / (1 + lane.picked * 0.8);
     available.sort((a, b) => priority(b) - priority(a));
-    const lane = available[0];
+    // Keep a large TV catalog from crowding qualifying movies out of the mixed list.
+    const prioritizeMovie = pickedMovies < Math.floor((results.length + 1) / 4);
+    const lane = (prioritizeMovie && available.find(item => item.movie)) || available[0];
+    if (lane.movie) pickedMovies++;
     const { candidate, reason } = lane.candidates[lane.cursor++];
     lane.picked++;
     seen.add(candidate.id);
@@ -160,6 +179,7 @@ export function rankRecommendations(index, followed, feedback, { focusId = null,
     results.push({
       id, name, platform, year, poster, genres: [...genres], summary, sourceUrl, region, language,
       premiereDate, source, returning, releaseSeason, availability, releaseSources,
+      mediaType: candidate.mediaType, access: candidate.access,
       reason, anchorName: lane.anchor.name, anchorKind: lane.anchor.kind,
       preferred: ratingFor(id) === 'more',
     });
@@ -171,7 +191,7 @@ export function cleanRecommendationFeedback(value = {}) {
   if (!value || Array.isArray(value) || typeof value !== 'object') throw new Error('Invalid recommendation feedback.');
   const entries = Object.entries(value);
   if (entries.length > 5000 || entries.some(([id, entry]) =>
-    !/^[1-9]\d{0,7}$/.test(id) || Number(id) > 10000000 || !['more', 'hide'].includes(entry?.rating)
+    String(Number(id)) !== id || !validId(Number(id)) || !['more', 'hide'].includes(entry?.rating)
     || !Number.isFinite(Date.parse(entry.updatedAt))
   )) throw new Error('Invalid recommendation feedback.');
   return Object.fromEntries(entries.map(([id, { rating, updatedAt }]) => [id, { rating, updatedAt }]));

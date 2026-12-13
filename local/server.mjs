@@ -1,3 +1,4 @@
+import { validId } from './media.mjs';
 import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { existsSync, mkdirSync } from 'node:fs';
@@ -12,7 +13,6 @@ const appDatabase=join(homedir(),'Library','Application Support','Next Up','next
 export const defaultDatabasePath=existsSync(appDatabase)?appDatabase:join(projectRoot,'.local-data','next-up.sqlite');
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json; charset=utf-8','.svg':'image/svg+xml','.jpg':'image/jpeg','.png':'image/png','.woff2':'font/woff2','.ico':'image/x-icon'};
 const csp="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://static.tvmaze.com https://image.tmdb.org; font-src 'self'; connect-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'self'";
-const validId = id => Number.isSafeInteger(id) && id > 0 && id <= 10000000;
 async function bodyJSON(request) {
   let body='';
   for await (const chunk of request) { body+=chunk; if(Buffer.byteLength(body)>12*1024*1024) throw new TrackerError('Request too large.',413); }
@@ -56,7 +56,7 @@ export async function startServer({port=4317,store,databasePath=defaultDatabaseP
         if(request.method==='GET') {
           if(url.searchParams.get('refresh')==='1')return send(await refresh(true));
           if(data.needsRefresh()&&Date.now()-lastAttempt>60000)refresh().catch(error=>console.error('Schedule refresh failed:',error.message));
-          return send({...data.response(lastFailures),backgroundRefreshing:Boolean(activeRefresh)});
+          return send({...data.response(lastFailures),backgroundRefreshing:Boolean(activeRefresh || data.movieSyncing())});
         }
         if(request.method==='POST' || request.method==='DELETE') {
           if(!request.headers['content-type']?.toLowerCase().startsWith('application/json')) return send({error:'Send a JSON request.'},415);
@@ -71,9 +71,9 @@ export async function startServer({port=4317,store,databasePath=defaultDatabaseP
         const input = await bodyJSON(request);
         if (!validId(input?.id)) return send({error:'Invalid show.'}, 400);
         const { action, episode, season, watched } = input;
-        if (!['save-later','remove-later','start','caught-up','episode','through','season'].includes(action)
+        if (!['save-later','remove-later','start','caught-up','episode','through','season','movie'].includes(action)
           || (['episode','through'].includes(action) && (typeof episode !== 'string' || !/^[1-9]\d*:[1-9]\d*$/.test(episode)))
-          || (action === 'episode' && typeof watched !== 'boolean')
+          || (['episode','movie'].includes(action) && typeof watched !== 'boolean')
           || (action === 'season' && (!Number.isSafeInteger(season) || season < 1
             || (watched !== undefined && typeof watched !== 'boolean')))) {
           return send({error:'Invalid watch progress request.'}, 400);
@@ -85,7 +85,9 @@ export async function startServer({port=4317,store,databasePath=defaultDatabaseP
         if (focusId !== null && !validId(focusId)) return send({error:'Invalid show.'}, 400);
         const region = url.searchParams.get('region') ?? '';
         if (!['', 'all', 'US', 'IN'].includes(region)) return send({error:'Invalid premiere region.'}, 400);
-        return send(data.getRecommendations(focusId, url.searchParams.get('retry') === '1', region));
+        const media = url.searchParams.get('media') ?? 'all';
+        if (!['all', 'tv', 'movie'].includes(media)) return send({error:'Invalid format.'}, 400);
+        return send(data.getRecommendations(focusId, url.searchParams.get('retry') === '1', region, media));
       }
       if (url.pathname === '/api/recommendations/feedback' && request.method === 'POST') {
         const input = await bodyJSON(request);
@@ -97,7 +99,9 @@ export async function startServer({port=4317,store,databasePath=defaultDatabaseP
       }
       if(url.pathname==='/api/search' && request.method==='GET') {
         const query=(url.searchParams.get('q') || '').trim();
-        return send({results:query.length>=2 && query.length<=100 ? await data.searchShows(query) : []});
+        if (query.length < 2 || query.length > 100) return send({results:[]});
+        if (url.searchParams.get('media') === 'movie') return send(await data.searchMovies(query));
+        return send({results:await data.searchShows(query)});
       }
       if(url.pathname.startsWith('/api/')) return send({error:'Not found.'},404);
       if(request.method!=='GET' && request.method!=='HEAD') return send({error:'Method not allowed.'},405);

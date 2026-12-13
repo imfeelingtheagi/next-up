@@ -1,6 +1,6 @@
-# Next Up — Mac TV Tracker
+# Next Up — TV and movie tracker for Mac
 
-A desktop Mac app for upcoming TV episodes and season returns, following **U.S. and Indian release dates**. Your shows, settings, activity history, and backups stay on your Mac. No ChatGPT sign-in, OpenAI API key, domain, or hosting account is needed.
+Track **U.S. and Indian TV schedules** and **movie streaming dates in India**. Your library, settings, activity history, and backups stay on your Mac. No ChatGPT sign-in, OpenAI API key, domain, or hosting account is needed.
 
 ## Install the Mac app
 
@@ -36,20 +36,32 @@ In Next Up, open **Settings** and switch on **Open at login**. If macOS requests
 
 This option is off initially. Opening the app manually always works independently of login startup.
 
-## Add, remove, and browse shows
+## Add, remove, and browse titles
 
 | Task | How |
 | --- | --- |
-| Add a show | Click **Add a show**, search for its title, then click **Add**. |
-| Remove a show | Use the trash icon on its card or **Remove show** in its details. |
+| Add a show | Choose **Add show or movie → TV shows**, search for the title, then click **Add**. |
+| Track a movie | Choose **Add show or movie → Movies · India OTT**, search for the film, check the year, then click **Add**. |
+| Remove a title | Use the trash icon on its card or the remove button in its details. |
 | Undo a removal | Click **Undo** in the notification before it disappears. |
 | See upcoming releases | Open **Overview** or **Release calendar**. |
-| View one show's schedule | Click its poster or title. |
-| Narrow the list | Use the release-window, season-status, and streaming-service filters. |
+| View one title’s release dates | Click its poster or title. |
+| Narrow the list | Use the format, release window, status and service filters. |
 | Check updates manually | Click the refresh icon at the top of the window. |
 | See announcements and moved dates | Open **What changed**. Each change includes its source. |
 
 Your existing list is migrated automatically on the app's first launch. The original database is retained as a migration source and is not overwritten by installation.
+
+## Track movie streaming dates in India
+
+In **Add show or movie → Movies · India OTT**, try **Vibe** or **Ramayana**. Select **Add** to follow the movie and include its known OTT date in your calendar. Use **Save for Later** to keep it off the calendar until you select **Track movie**.
+
+- **Waiting for OTT** in Watch Next includes upcoming movies and films without a known date. Next Up checks OTTweek’s India calendar while the app runs. A cinema date or production year never creates an OTT event.
+- **Movies to watch** lists released films until you choose **Mark watched**. You can also mark a movie you’ve already seen in theaters. Use **Watched movies → Mark unwatched** to undo it.
+- **What changed** records new dates, moved dates and changes to the listed service. Existing Apple Calendar subscriptions for your whole library pick up dated movies automatically.
+- A **Paid rental** label means the film costs extra. A general **OTT release** is a streaming listing. Check the service for pricing, subscription inclusion and current availability.
+
+The calendar covers about four weeks ahead and two months back. Search can find titles outside that window. **OTT date unknown** means Next Up has no matching India streaming date, including for older films. Dates can be missing or change. The app matches a film by its catalog ID, so it can combine multiple services for one release while keeping remakes and TV series separate.
 
 ## Check off seasons with Watch Next
 
@@ -58,24 +70,26 @@ Open **Watch Next** to see what you’ve watched and what’s still available to
 - Open any show and check **Season 1**, **Season 2**, and any other seasons you’ve seen. Each checkbox applies only to that season. Uncheck it to clear its watched marks.
 - **Continue watching** shows your next unwatched season. Use **Season done** to check it off directly. For an airing season, **Catch up** checks off the episodes already released and leaves later episodes for when they come out.
 - Use **Episode details** if you want to make a more precise correction. Existing episode checkmarks still count toward season progress.
-- **Saved for Later** holds shows you save from search, For You, or a show's details. Newly saved titles stay off the release calendar until you start tracking them or add them to My Shows.
+- **Saved for Later** holds shows and films you save from search, For You, or a show's details. Newly saved titles stay off the release calendar until you start tracking them or add them to My library.
 - **Caught up** lists shows with no released episodes left to watch. The next released episode moves the show back to Continue watching.
 - Episodes released together stay in the backlog until you check them off. In **Release Calendar**, **Show past releases** lets you revisit the original date and see how many episodes dropped together.
 
 Watch progress and Saved for Later are included in local backups and JSON exports. Checkmarks are yours to set and follow TVmaze’s recorded U.S. and Indian release dates.
 
-## Discover shows with For You
+## Discover shows and movies with For You
 
-Open **For You → New premieres**. **All releases** shows dated debuts and new-season premieres in date order. **Top matches** ranks them against your library. Filter by **Region**, **Platform**, or **Language**. **Show more** expands each list, including releases from the past 60 days.
+Open **For You → New premieres**. **All releases** shows dated movie releases, series debuts and season premieres in date order. **Top matches** ranks them against your library. Select **Format → Movies · India OTT** to see only films. Choose **Indian languages** or an individual language, then narrow the results by service. **Show more** expands each list, including releases from the past 60 days.
 
 India combines TVmaze with OTTweek’s release calendar and selected announcements from Netflix, About Amazon India, and JioStar. That includes both Indian originals and international series scheduled for India. A release appears once with all listed platforms and its source links. The platform filter matches any service on the card. The view checks for new dates during use and keeps saved results if a source is temporarily unavailable.
 
-Use **Based on** to match against a single followed show. Switch to **Similar shows** for recommendations from the wider TVmaze catalog, or select **More like this** in a followed show's details. Similar shows starts a background catalog download on its first visit. Ranking runs locally on your Mac.
+Use **Based on** to select a single followed show or movie. **Similar titles** looks beyond the upcoming calendar, including recently listed movies and the wider TVmaze catalog. Choose **More like this** in a title’s details for a shortcut.
 
-- **Add** puts a recommendation in My Shows and adds its known dates to your calendar. An announcement can track a premiere before a full episode schedule is published.
+Ranking runs on your Mac. It compares themes, genres and plot descriptions across TV and film, with extra weight for shared movie cast, directors and language when available. In mixed results, every four picks make room for at least one movie when enough films match. Your followed and saved titles stay out of personalized picks. The full release browser still shows them with their status.
+
+- **Add** puts a recommendation in My library and adds its known dates to your calendar. An announcement can track a premiere before a full episode schedule is published.
 - **Save for Later** keeps the recommendation in Watch Next.
-- **More like this** on a recommendation card gives similar shows more weight in the combined feed. Click it again to remove that preference.
-- **Not interested** hides a title. Use **Hidden shows → Show again** if you change your mind.
+- **More like this** on a recommendation card gives similar titles more weight in the combined feed. Click it again to remove that preference.
+- **Not interested** hides a title. Use **Hidden titles → Show again** if you change your mind.
 
 Recommendation feedback is saved locally and included in JSON backups.
 
@@ -96,19 +110,19 @@ In a show's details, **Confirmed season status** lets you record a verified rene
 
 1. Open **Settings → Release reminders**.
 2. Turn on **Mac notifications** and allow the macOS permission prompt.
-3. Choose how early to be reminded about **season premieres** and **episode releases**.
+3. Choose how early to be reminded about **season and movie premieres** and **episode releases**. If a movie’s advance reminder has already passed, Next Up can still remind you on release day.
 4. Choose the reminder hour.
 5. Use **Send test notification** to check delivery.
 
-Open an individual show to turn premiere or episode reminders off for that show.
+Open a title to adjust its reminders.
 
-**Reminder times use your Mac's local time zone.** Events retain their US release date. These are date-only reminders, not a promise that an episode is available at that exact hour.
+**Reminder times use your Mac's local time zone.** Events retain their U.S. or India release date. Availability times can vary.
 
 If permission is denied, enable Next Up in **System Settings → Notifications**, then try the switch again. The app schedules up to the next 60 reminders and updates that schedule as dates or settings change. Focus modes and macOS notification settings can affect presentation.
 
 ## Live Apple Calendar subscription
 
-Use a subscription when you want Apple Calendar to pick up new episodes, moved dates, and changes to your followed list automatically.
+Use a subscription when you want Apple Calendar to pick up movie releases, new episodes, moved dates, and changes to your followed list automatically.
 
 1. Open Next Up and go to **Settings → Your calendar, too**.
 2. Click **Subscribe in Apple Calendar**.
@@ -119,13 +133,13 @@ Use a subscription when you want Apple Calendar to pick up new episodes, moved d
 
 Calendar controls the fetch interval. You can refresh sooner with **View → Refresh Calendars**. To change the interval later, control-click the subscription in Calendar and choose **Get Info**.
 
-If the button does not open the subscription prompt, click **Copy subscription link**. In Apple Calendar, choose **File → New Calendar Subscription**, paste the link, then follow the steps above. You can subscribe to only one show from its detail panel instead of subscribing to the whole list.
+If the button does not open the subscription prompt, click **Copy subscription link**. In Apple Calendar, choose **File → New Calendar Subscription**, paste the link, then follow the steps above. You can subscribe to a single title from its detail panel instead of subscribing to the whole list.
 
 ### What updates, and when
 
-- The subscription reflects your followed shows and their provider-listed dates, including recent releases from the last 90 days and all announced future releases.
-- A moved episode keeps the same event identity, so Calendar can update its date.
-- Removing a show removes its entries from the feed on Calendar's next refresh.
+- The subscription reflects your followed titles and their provider-listed dates, including recent releases from the last 90 days and all announced future releases.
+- A moved episode or movie keeps the same event identity, so Calendar can update its date.
+- Removing a title removes its entries from the feed on Calendar's next refresh.
 - Subscription events are read-only in Apple Calendar. Change the followed list in Next Up.
 - The subscription address stays the same across app restarts and in-app backup restores.
 - **Keep Next Up running in the menu bar for Calendar to fetch updates.** When your Mac is asleep or the app is quit, Calendar keeps previously fetched events and can fetch again after the app returns.
@@ -135,7 +149,7 @@ The feed stays on this computer and uses a private subscription key. Keep its li
 
 ### One-time calendar export
 
-**Export all releases (.ics)** saves a snapshot you can import into Apple Calendar or Google Calendar. A single-show export is also available in its details.
+**Export all releases (.ics)** saves a snapshot you can import into Apple Calendar or Google Calendar. A single-title export is also available in its details.
 
 The exported file does not update automatically. Use the live subscription for ongoing updates in Apple Calendar on this Mac. Avoid importing repeated snapshots into the live subscription; choose one approach for the same shows to prevent overlapping calendars.
 
@@ -177,7 +191,7 @@ On another Mac, install the app and use **Restore JSON file** to bring over your
 
 The app displays saved dates immediately and checks for updated schedules in the background. It checks periodically while running, with a six-hour provider cache. The refresh button requests an earlier check.
 
-Internet is needed for new-show search, fresh TVmaze data, and artwork for newly added shows. Cached schedules, the included artwork, and fonts work offline. Failed refreshes leave your saved data available and show a notice.
+TV searches go to TVmaze. Movie searches go to OTTweek. Public release calendars and poster downloads also use the internet. Your watch history and recommendation feedback stay on this Mac. Cached schedules, the included artwork, and fonts work offline. Failed refreshes leave your saved data available and show a notice.
 
 Both the app service and calendar feed listen only on this computer's loopback interface. The app does not call ChatGPT, OpenAI, or the earlier hosted site. A phone cannot connect to this local address.
 
@@ -199,7 +213,7 @@ Check Next Up's notification permission and your Mac's Focus settings. Make sure
 
 ### Search or fresh dates fail
 
-Check your internet connection and try again. TVmaze may be temporarily unavailable. Your saved list and dates remain available.
+Check your internet connection and try again. TVmaze or OTTweek may be temporarily unavailable. Your saved list and dates remain available.
 
 ### A restore fails
 
@@ -251,5 +265,7 @@ git push origin v1.1
 The earlier hosted deployment is separate from this repository and the Mac app. The hosting files in the source are historical deployment records.
 
 ## Credits
+
+Movie search and India release listings come from [OTTweek](https://ottweek.com/), with artwork from [TMDB](https://www.themoviedb.org/). Two local release notes clarify the [Vibe India date](https://www.keralatv.in/ott-release-guide/vibe/) and [Ramayana rental window](https://www.jiostar.com/news/jiohotstar-and-prime-focus-studios-come-together-to-bring-indias-generational-cinematic-phenomenon-namit-malhotras-ramayana-to-every-indian-home-on-17th-december/).
 
 Data and artwork: [TVmaze](https://www.tvmaze.com), [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Fonts: DM Sans and Manrope, under the SIL Open Font License; see [DM Sans license](public/fonts/OFL-DM-Sans.txt) and [Manrope license](public/fonts/OFL-Manrope.txt). The packaged Node runtime includes its license in the app's resources.

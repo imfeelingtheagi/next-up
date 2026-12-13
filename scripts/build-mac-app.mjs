@@ -9,6 +9,7 @@ const release=distribution?path.resolve(process.argv[3]):path.join(root,'release
 const run=(command,args)=>execFileSync(command,args,{cwd:root,stdio:'inherit'});
 await fs.mkdir(cache,{recursive:true});await fs.mkdir(release,{recursive:true});
 run(process.execPath,['node_modules/vite/bin/vite.js','build','--config','vite.local.config.ts']);
+const {version:appVersion}=JSON.parse(await fs.readFile(path.join(root,'package.json'),'utf8'));
 const metaPath=path.join(cache,'node-version.json');
 if(!existsSync(metaPath)){
  const response=await fetch('https://nodejs.org/dist/index.json');if(!response.ok)throw new Error('Could not check Node releases.');
@@ -34,6 +35,6 @@ await fs.cp(path.join(root,'dist-local'),path.join(app,'dist-local'),{recursive:
 const configPath=path.join(resources,'config.json');
 if(distribution)await fs.rm(configPath,{force:true});
 else await fs.writeFile(configPath,JSON.stringify({legacyDatabasePath:path.join(root,'.local-data','next-up.sqlite')}));
-await fs.writeFile(path.join(contents,'Info.plist'),`<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>CFBundleName</key><string>Next Up</string><key>CFBundleDisplayName</key><string>Next Up</string><key>CFBundleIdentifier</key><string>dev.nextup.local</string><key>CFBundleExecutable</key><string>NextUp</string><key>CFBundlePackageType</key><string>APPL</string><key>CFBundleShortVersionString</key><string>2.4.1</string><key>CFBundleVersion</key><string>8</string><key>CFBundleIconFile</key><string>AppIcon</string><key>LSMinimumSystemVersion</key><string>13.5</string><key>NSHighResolutionCapable</key><true/><key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoads</key><true/><key>NSAllowsLocalNetworking</key><true/></dict><key>NSUserNotificationAlertStyle</key><string>alert</string></dict></plist>`);
+await fs.writeFile(path.join(contents,'Info.plist'),`<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>CFBundleName</key><string>Next Up</string><key>CFBundleDisplayName</key><string>Next Up</string><key>CFBundleIdentifier</key><string>dev.nextup.local</string><key>CFBundleExecutable</key><string>NextUp</string><key>CFBundlePackageType</key><string>APPL</string><key>CFBundleShortVersionString</key><string>${appVersion}</string><key>CFBundleVersion</key><string>9</string><key>CFBundleIconFile</key><string>AppIcon</string><key>LSMinimumSystemVersion</key><string>13.5</string><key>NSHighResolutionCapable</key><true/><key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoads</key><true/><key>NSAllowsLocalNetworking</key><true/></dict><key>NSUserNotificationAlertStyle</key><string>alert</string></dict></plist>`);
 run('/usr/bin/codesign',['--force','--sign','-',path.join(resources,'node')]);run('/usr/bin/codesign',['--force','--deep','--sign','-',bundle]);run('/usr/bin/codesign',['--verify','--deep','--strict',bundle]);
 console.log(`Built self-contained Mac app: ${bundle}`);

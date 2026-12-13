@@ -2,7 +2,8 @@
 
 import { useMemo, useState, type ComponentType } from 'react';
 import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react';
-import { dateLabel, dayDate, daysAway, episodeCode } from './lib/dates';
+import { releaseEntries } from '../local/media.mjs';
+import { dateLabel, dayDate, daysAway, episodeCode, showToday } from './lib/dates';
 import { watchKey } from '../local/watch-progress.mjs';
 import type { Episode, Show } from './lib/types';
 
@@ -27,10 +28,11 @@ export function ReleaseCalendar({ shows, today, month, onMonth, range, onOpen, P
   const groups = useMemo(() => {
     const byDate = new Map<string, Map<string, ReleaseGroup>>();
     for (const show of shows) {
-      for (const episode of show.episodes) {
-        if (!episode.date.startsWith(month) || (!includePast && episode.date < today)) continue;
-        if (range === 'week' && (episode.date < today || daysAway(episode.date, today) >= 7)) continue;
-        if (range === 'month' && !episode.date.startsWith(today.slice(0, 7))) continue;
+      const local = showToday(show, today);
+      for (const episode of releaseEntries(show)) {
+        if (!episode.date.startsWith(month) || (!includePast && episode.date < local)) continue;
+        if (range === 'week' && (episode.date < local || daysAway(episode.date, local) >= 7)) continue;
+        if (range === 'month' && !episode.date.startsWith(local.slice(0, 7))) continue;
         let day = byDate.get(episode.date);
         if (!day) {
           day = new Map();
@@ -50,7 +52,7 @@ export function ReleaseCalendar({ shows, today, month, onMonth, range, onOpen, P
 
   const dates = [...groups.keys()].sort().filter(date => !selectedDay || date === selectedDay);
   const total = dates.reduce((count, date) => count + (groups.get(date)?.size ?? 0), 0);
-  const nextMonth = range === 'all' && shows.flatMap(show => show.episodes.map(episode => episode.date))
+  const nextMonth = range === 'all' && shows.flatMap(show => releaseEntries(show).map(episode => episode.date))
     .filter(date => date >= today && date.slice(0, 7) > month).sort()[0]?.slice(0, 7);
 
   function goToMonth(value: string) {
@@ -90,7 +92,7 @@ export function ReleaseCalendar({ shows, today, month, onMonth, range, onOpen, P
             <span className="day-number">{index + 1}</span>
             <span className="day-shows">
               {releases.slice(0, 2).map(({ show, episodes }) => <span key={`${show.id}:${episodes[0].season}`}
-                className={episodes.some(episode => episode.number === 1) ? 'premiere-label' : ''}>
+                className={episodes.some(episode => episode.movie || episode.number === 1) ? 'premiere-label' : ''}>
                 {show.name}{episodes.length > 1 ? ` · ${episodes.length} ep` : ''}
               </span>)}
               {releases.length > 2 && <small>+{releases.length - 2} more</small>}
@@ -99,7 +101,7 @@ export function ReleaseCalendar({ shows, today, month, onMonth, range, onOpen, P
           </button>;
         })}
       </div>
-      <div className="calendar-legend"><span><i />Episode release</span><span><i className="premiere-dot" />Season premiere</span><span>release dates</span></div>
+      <div className="calendar-legend"><span><i />Episode release</span><span><i className="premiere-dot" />Season or movie premiere</span></div>
     </section>
 
     <section className="month-releases">
@@ -111,16 +113,17 @@ export function ReleaseCalendar({ shows, today, month, onMonth, range, onOpen, P
         <h3>{dateLabel(date, { weekday: 'long', month: 'short', day: 'numeric' })}</h3>
         {[...(groups.get(date)?.values() ?? [])].map(({ show, episodes }) => {
           const first = episodes[0];
+          const released = date <= showToday(show, today);
           const isBatch = episodes.length > 1;
           const recorded = episodes.filter(episode => !episode.premiereOnly && episode.number !== null);
           const watched = recorded.filter(episode => show.watch?.watched.includes(watchKey(episode))).length;
-          const progress = date <= today && show.watch?.mode === 'watching' && recorded.length
+          const progress = first.movie ? (show.watch?.watched.includes('movie') ? 'Watched' : released ? 'Released' : 'India · Movie') : released && show.watch?.mode === 'watching' && recorded.length
             ? watched === recorded.length ? 'Watched' : `${recorded.length - watched} unwatched` : null;
           return <button className="month-release" key={`${show.id}:${first.season}`} onClick={() => onOpen(show.id)}>
             <Poster show={show} />
-            <div><strong>{show.name}</strong><p>{isBatch ? `Season ${first.season} · ${episodes.length} episodes together` : episodeCode(first)}</p>
+            <div><strong>{show.name}</strong><p>{first.movie ? first.name + ' · ' + show.platform : isBatch ? `Season ${first.season} · ${episodes.length} episodes together` : episodeCode(first)}</p>
               {progress ? <span className="accent">{progress}</span> : date < today ? <span>Released</span> :
-                episodes.some(episode => episode.number === 1) ? <span className="accent">Season premiere</span> : null}
+                episodes.some(episode => episode.movie || episode.number === 1) ? <span className="accent">Season premiere</span> : null}
             </div>
             <ChevronRight size={16} />
           </button>;
